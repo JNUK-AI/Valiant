@@ -44,7 +44,9 @@ package ValiantProjectModel {
         attribute targetType : TargetType;
         attribute sources : ScalarValues::String[1..*];
         attribute include_dirs : ScalarValues::String[0..*];
+        attribute public_include_dirs : ScalarValues::String[0..*];
         attribute links : ScalarValues::String[0..*];
+        attribute public_links : ScalarValues::String[0..*];
         attribute link_dirs : ScalarValues::String[0..*];
         attribute topoOrder : ScalarValues::Natural;
         attribute loc : SourceLocation;
@@ -55,7 +57,7 @@ package ValiantProjectModel {
         attribute name : ScalarValues::String;
         attribute minimumRequiredVersion : ScalarValues::String;
         attribute version : ScalarValues::String;
-        attribute languages : EnabledLanguage[1..*];
+        attribute languages : EnabledLanguage[0..*];
         item targets : Target[0..*];
         item dependencyEdges : TargetDependencyEdge[0..*];
         attribute loc : SourceLocation;
@@ -170,6 +172,8 @@ package ValiantProjectModel {
 
     part def ProjectModelBuilder {
         doc /* Phase 2 command interpreter, target registry, and DAG validator component. */
+        attribute projectRoot : ScalarValues::String;
+        attribute generatedSources : ScalarValues::String[0..*];
         port astIn : ~AstFileOutputPort;
         port modelOut : ProjectModelOutputPort;
         port diagOut : DiagnosticOutputPort;

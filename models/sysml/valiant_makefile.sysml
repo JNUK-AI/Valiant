@@ -30,10 +30,11 @@ package ValiantMakefileModel {
     }
 
     item def TargetVariableGroup {
-        doc /* Per-target SOURCES and OBJECTS variable declarations with mapped object paths. */
+        doc /* Per-target SOURCES, OBJECTS, and INCLUDES bindings with mapped object paths. */
         attribute targetName : ScalarValues::String;
         item sourcesVar : MakeVariableBinding;
         item objectsVar : MakeVariableBinding;
+        item includesVar : MakeVariableBinding;
         attribute mappedObjects : ScalarValues::String[1..*];
     }
 
@@ -54,7 +55,6 @@ package ValiantMakefileModel {
         item arBinding : MakeVariableBinding;
         item cflagsBinding : MakeVariableBinding;
         item cxxflagsBinding : MakeVariableBinding;
-        item includesBinding : MakeVariableBinding;
         item targetGroups : TargetVariableGroup[0..*];
         item rules : MakeRule[1..*];
     }
@@ -81,7 +81,7 @@ package ValiantMakefileModel {
     }
 
     constraint def RelativePathResolutionConstraint {
-        doc /* VC-16: Object paths mirror relative source paths under the build directory. */
+        doc /* VC-16: Object paths stay under build/<target>/ and sources resolve from buildDir. */
         in attribute sourceIsRelative : ScalarValues::Boolean;
         in attribute objectUnderBuildDir : ScalarValues::Boolean;
         sourceIsRelative implies objectUnderBuildDir
@@ -111,28 +111,30 @@ package ValiantMakefileModel {
     action def GenerateMakefileAction {
         doc /* Transforms a validated Project model into a POSIX.1-2024 MakefileDocument. */
         in item projectModel : Project;
+        in attribute sourceDir : ScalarValues::String;
+        in attribute buildDir : ScalarValues::String;
         out item makefileDoc : MakefileDocument;
     }
 
     action def EmitToolchainHeaderAction {
-        doc /* Emits .POSIX: and CC, CXX, AR, CFLAGS, CXXFLAGS, and INCLUDES macro bindings. */
+        doc /* Emits .POSIX: and CC, CXX, AR, CFLAGS, and CXXFLAGS macro bindings. */
         out item headerBinding : MakeVariableBinding;
     }
 
     action def EmitTargetVariablesAction {
-        doc /* Emits per-target SOURCES and OBJECTS macro bindings using :::=. */
+        doc /* Emits per-target SOURCES, OBJECTS, and INCLUDES macro bindings using :::=. */
         in item targetModel : Target;
         out item varGroup : TargetVariableGroup;
     }
 
     action def EmitTargetBuildRulesAction {
-        doc /* Emits link and archive rules for executables and libraries in DAG order. */
+        doc /* Emits link and archive rules in DAG order with reverse-topological static links. */
         in item targetModel : Target;
         out item targetRule : MakeRule;
     }
 
     action def EmitObjectCompileRulesAction {
-        doc /* Emits explicit POSIX.1-2024 build/<path>.o compile rules using $(@D) for C and C++ sources. */
+        doc /* Emits explicit POSIX.1-2024 build/<target>/<path>.o compile rules using $(@D). */
         out item compileRule : MakeRule;
     }
 

@@ -1,0 +1,141 @@
+[project]
+name = "valiant"
+
+[toolchain]
+lock_file = "verification/toolchain.lock"
+
+[sysml]
+roots = ["models/sysml"]
+include_vanguard_normative = true
+stdlib_mode = "none"
+require_direct_doc = true
+require_wired_defs = true
+strict_hygiene = true
+
+[traceability]
+impl_roots = ["include/valiant", "src"]
+inline_req_roots = ["include/valiant"]
+inline_req_regex = "\\bREQ-VL-\\d+\\b"
+satisfies_id_regex = "\\bREQ-VL-\\d+\\b"
+strict_symbol_component_match = true
+strict_tcb_paths = true
+ratcheted_modules = ["ast", "parser", "model", "codegen"]
+module_path_regex = "(?:^|/)include/valiant/([a-z0-9_]+)/"
+extensions = [".hpp", ".cpp"]
+tcb_files = ["verification/TCB.md"]
+tcb_path_regex = "TCB_FILE:\\s*`([^`]+)`"
+normative_ref_fields = ["standard", "volume", "clause", "normType"]
+
+[abi]
+[[abi.enums]]
+sysml_file = "models/sysml/valiant_abi.sysml"
+sysml_part = "TargetTypeAbiSpec"
+cpp_file = "include/valiant/model/project_model.hpp"
+cpp_enum = "TargetType"
+label = "TargetType"
+group = "target_types"
+
+[[abi.enums]]
+sysml_file = "models/sysml/valiant_abi.sysml"
+sysml_part = "LinkVisibilityAbiSpec"
+cpp_file = "include/valiant/model/project_model.hpp"
+cpp_enum = "VisibilityScope"
+label = "VisibilityScope"
+group = "visibility_scopes"
+
+[[abi.constants]]
+sysml_file = "models/sysml/valiant_abi.sysml"
+sysml_part = "ValiantConstantsAbiSpec"
+cpp_file = "include/valiant/ast/ast.hpp"
+label = "ValiantConstants"
+constexpr = [
+    "kInitialLine",
+    "kInitialColumn",
+    "kInitialOffset",
+    "kSupportedCommandCount",
+    "kSupportedSourceExtCount",
+]
+
+[proofs]
+smt_dirs = ["verification/smt"]
+tla_dirs = ["verification/tla"]
+per_requirement = true
+
+[dag]
+sysml_file = "models/sysml/valiant_architecture.sysml"
+spec_name = "ModuleDagSpec"
+scan_roots = ["include", "src"]
+include_regex = '^\\s*#\\s*include\\s+"valiant/([^/]+)/[^"]+"'
+module_path_regex = '(?:^|/)(?:include/valiant|src)/([a-z0-9_]+)/'
+
+[format]
+style = "WebKit"
+forbid_using_namespace = true
+targets = [
+    { dir = "include", extensions = [".hpp"] },
+    { dir = "src", extensions = [".cpp"] },
+    { dir = "tests", extensions = [".cpp"] },
+    { dir = "fuzz", extensions = [".cpp"] },
+]
+
+[doxygen]
+compiler = "/usr/bin/clang++"
+doxygen_bin = "/usr/bin/doxygen"
+project_roots = ["include/valiant", "src"]
+
+[[doxygen.ast_profiles]]
+name = "core"
+umbrella_header_dirs = ["include/valiant"]
+tu_dirs = ["src/cli"]
+flags = ["-std=c++23", "-I{source_root}/include", "-Wall", "-Wextra"]
+
+[ste100]
+markdown_files = [
+    "README.md",
+    "AGENTS.md",
+    "ARCHITECTURE.md",
+    "CONTRIBUTING.md",
+    "verification/TCB.md",
+]
+comment_targets = [
+    { dir = "include", extensions = [".hpp"] },
+    { dir = "src", extensions = [".cpp"] },
+]
+doxygen_xml_dir = "build/docs/doxygen/xml"
+project_identifiers = ["Valiant", "CMake", "Makefile", "AST", "DAG", "POSIX", "CLI", "TCB", "Z3", "SMT", "TLC", "SysML", "WebKit", "Doxygen", "GoogleTest", "ASan", "UBSan", "libFuzzer", "REQ", "VL"]
+
+[coverage]
+compiler = "/usr/bin/g++"
+gcov_bin = "/usr/bin/gcov"
+test_glob = "tests/host/*.cpp"
+include_dirs = ["include"]
+scope_dir = "include"
+libs = ["-lgtest", "-lgtest_main", "-lpthread"]
+min_line_pct = 90.0
+min_function_pct = 95.0
+
+[sanitizers]
+compiler = "/usr/bin/clang++"
+include_dirs = ["include"]
+
+[[sanitizers.fuzz_targets]]
+name = "parser_fuzz"
+source = "fuzz/parser_fuzz.cpp"
+flags = [
+    "-std=c++23",
+    "-O1",
+    "-g",
+    "-fsanitize=fuzzer,address,undefined",
+]
+run_args = ["-runs=5000", "-max_len=512", "-close_fd_mask=3"]
+
+[[sanitizers.test_suites]]
+name = "valiant_san_tests"
+sources = [
+    "tests/host/test_phase1_parser.cpp",
+    "tests/host/test_phase2_model.cpp",
+    "tests/host/test_phase3_makefile.cpp",
+]
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined"]
+libs = ["-lgtest", "-lgtest_main", "-lpthread"]
+env = { CCACHE_DISABLE = "1" }

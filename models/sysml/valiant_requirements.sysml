@@ -130,7 +130,7 @@ package ValiantRequirements {
             volume = "4";
             clause = "Section 4.3 Supported Commands";
             normType = "shall";
-            uri = "docs/SPECIFICATION.md";
+            uri = "ARCHITECTURE.md";
         }
     }
 

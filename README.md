@@ -1,100 +1,74 @@
 # Valiant
 
-**Valiant** is a model-driven, formally verified C++23 build system for `POSIX.1-2024`. It parses a CMake subset into a typed AST, constructs a project model, and emits `POSIX.1-2024` Makefiles.
+**Valiant** is a formally verified C++23 build system for `POSIX.1-2024`. It reads a `CMakeLists.txt` subset and generates portable `POSIX.1-2024` Makefiles.
 
-Formal specifications live in `SysML` v2 under `models/sysml/`. Vanguard (`tools/vanguard`) verifies models, traceability, proofs, formatting, documentation, coverage, and sanitizers.
+## Quick Start
 
-## Capabilities by Phase
-
-### Phase 1: Parser and Validator
-
-- Parses `CMakeLists.txt` files with a recursive-descent parser.
-- Records exact line, column, byte offset, and file metadata on every AST node.
-- Supports quoted, unquoted, legacy embedded-quote, and Lua-style bracket arguments.
-- Decodes `\t`, `\r`, `\n`, `\;`, and non-alphanumeric escape sequences deterministically.
-- Rejects unspecified alphanumeric escape sequences with a formatted location error.
-- Preserves unescaped `${}`, `$ENV{}`, and `$CACHE{}` variable references verbatim.
-- Serializes the AST back to equivalent CMake text for round-trip verification.
-
-### Phase 2: Project Model
-
-- Interprets `cmake_minimum_required`, `project`, `add_executable`, `add_library`, `target_link_libraries`, and `target_include_directories`.
-- Builds an in-memory graph of executable, static library, and shared library targets.
-- Rejects duplicate target names with source location diagnostics (`VC-8`).
-- Checks that target property commands reference an existing target (`VC-9`).
-- Checks that declared source files exist on disk or are generated (`VC-10`).
-- Rejects cycles in the target dependency graph (`VC-11`).
-- Rejects unsupported commands with source location diagnostics (`VC-12`).
-
-### Phase 3: Makefile Generator
-
-- Emits a leading `.POSIX:` special target at the top of each generated `Makefile`.
-- Emits `:::=` macro bindings for `CC`, `CXX`, `AR`, `CFLAGS`, `CXXFLAGS`, and `INCLUDES`.
-- Emits per-target `_SOURCES` and `_OBJECTS` lists mirroring relative paths under `build/`.
-- Emits explicit `POSIX.1-2024` object compile rules using `$(@D)` for `.c` and `.cpp` sources (`VC-17`).
-- Emits link rules for executables and `-shared -fPIC` shared libraries.
-- Emits archive rules for static libraries using `ar rcs`.
-- Orders internal library rules before dependent target rules (`VC-15`).
-- Emits `all`, `clean`, and `.PHONY` lifecycle rules.
-
-### Out of Scope for v1
-
-- `.cmake` script mode and control-flow commands (`set`, `if`, `foreach`, `function`, `macro`).
-- Generator expression evaluation.
-- `find_package`, `FetchContent`, `install`, and `export`.
-- Non-Make generators (`Ninja`, `Xcode`, `Visual Studio`).
-- Cross-compilation toolchains.
-
-## Build and CLI Usage
-
-Configure, build, and test Valiant once the C++23 sources and `CMakeLists.txt` exist:
-
-```bash
-cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-cmake --build build
-ctest --test-dir build --output-on-failure
-```
-
-Run the `valiant` CLI to generate a `POSIX.1-2024` `Makefile` from a `CMakeLists.txt`:
-
-```bash
-./build/valiant -S path/to/project -B path/to/project
-make -C path/to/project -n
-make -C path/to/project
-```
-
-## Formal Verification with Vanguard
-
-Initialize the Vanguard submodule (`git@github.com:JNUK-AI/Vanguard.git`) at `tools/vanguard`:
+Initialize the submodule and build Valiant with `POSIX.1-2024` `make`:
 
 ```bash
 git submodule update --init --recursive
+make
 ```
 
-Run `syster` and Vanguard verification gates from the repository root:
+Valiant bootstraps itself and builds from its own `CMakeLists.txt` without `CMake`.
+
+Install the `valiant` binary and C++23 headers under `PREFIX` (default `/usr/local`, with optional `DESTDIR` staging):
 
 ```bash
-python3 tools/vanguard/vanguard.py sysml-verify . build
-python3 tools/vanguard/vanguard.py dag .
-python3 tools/vanguard/vanguard.py format .
-python3 tools/vanguard/vanguard.py doxygen . build
-python3 tools/vanguard/vanguard.py ste100 . build
-python3 tools/vanguard/vanguard.py coverage . build
-python3 tools/vanguard/vanguard.py sanitizers . build
+make install
+make install DESTDIR=/tmp/stage PREFIX=/usr
+```
+
+Remove the binary and headers with `make uninstall`.
+
+Generate a `Makefile` and build a `C` or `C++` project:
+
+```bash
+./build/valiant -S path/to/project -B path/to/build
+make -C path/to/build -n
+make -C path/to/build
+```
+
+## CLI Options
+
+- `-S <source_dir>`: Directory containing `CMakeLists.txt` (defaults to `.`).
+- `-B <build_dir>`: Output directory for `Makefile` and `build/` artifacts (defaults to `.`).
+- `-h`, `--help`: Print usage instructions and exit.
+
+## Supported `CMake` Subset (`v1`)
+
+| Command | Purpose |
+| :--- | :--- |
+| `cmake_minimum_required(VERSION x.y)` | Record the minimum required `CMake` version. |
+| `project(name [VERSION v] [LANGUAGES ...])` | Set project name, version, and `C`/`CXX`/`NONE` languages. |
+| `add_executable(name sources...)` | Define an executable target. |
+| `add_library(name [STATIC\|SHARED] sources...)` | Define a static or shared library target. |
+| `target_link_libraries(target PUBLIC\|PRIVATE libs...)` | Add internal target or external library links. |
+| `target_include_directories(target PUBLIC\|PRIVATE dirs...)` | Add private or public include directories. |
+
+Valiant compiles `.c` and `.cpp` source files and supports quoted, unquoted, and bracket arguments. Out of scope for `v1`: `.cmake` scripts, control-flow commands, generator expressions, `find_package`, `FetchContent`, `install`/`export`, non-Make generators, and cross-compilation.
+
+## Testing and Verification
+
+Run the fixed-point bootstrap check and host test suite with `make test`:
+
+```bash
+make test
+```
+
+Run tests and all seven Vanguard verification gates with `make verify`:
+
+```bash
+make verify
 ```
 
 ## Documentation
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): Three-phase pipeline, module `DAG`, ABI refinement, and Vanguard gate flow.
-- [AGENTS.md](AGENTS.md): Contributor rules, requirement ownership map, and mandatory verification commands.
-- [CONTRIBUTING.md](CONTRIBUTING.md): Development workflow, external source citations, `ASD-STE100` documentation rules, and Conventional Commit setup.
-- [models/sysml/valiant_ast.sysml](models/sysml/valiant_ast.sysml): Phase 1 grammar, AST, and `VC-1` to `VC-7` constraints.
-- [models/sysml/valiant_project.sysml](models/sysml/valiant_project.sysml): Phase 2 project model, target graph, and `VC-8` to `VC-12` constraints.
-- [models/sysml/valiant_makefile.sysml](models/sysml/valiant_makefile.sysml): Phase 3 `POSIX.1-2024` `Makefile` model and `VC-13` to `VC-17` constraints.
-- [models/sysml/valiant_abi.sysml](models/sysml/valiant_abi.sysml): Declarative ABI enums and constants for C++23 refinement checks.
-- [models/sysml/valiant_requirements.sysml](models/sysml/valiant_requirements.sysml): Normative requirements `REQ-VL-001` through `REQ-VL-017`.
-- [models/sysml/valiant_architecture.sysml](models/sysml/valiant_architecture.sysml): System assembly, `ModuleDagSpec`, and requirement satisfaction links.
-- [models/sysml/valiant_verification.sysml](models/sysml/valiant_verification.sysml): `@VerificationTrace` definitions linking requirements to proofs and tests.
+- [ARCHITECTURE.md](ARCHITECTURE.md): Three-phase pipeline, `SysML` v2 package map, module `DAG`, ABI refinement, and Vanguard gates.
+- [AGENTS.md](AGENTS.md): Contributor rules, requirement ownership map, and verification commands.
+- [CONTRIBUTING.md](CONTRIBUTING.md): Development loop, citation rules, `ASD-STE100` style rules, and commit conventions.
+- [verification/TCB.md](verification/TCB.md): Trusted Computing Base boundary and soundness limits.
 
 ## Naming
 

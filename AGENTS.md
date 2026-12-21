@@ -15,7 +15,7 @@ This guide defines the mandatory rules for agents and contributors working in Va
 
 ## Requirement Ownership Map
 
-All 17 requirements map one-to-one to verification conditions `VC-1` through `VC-17`. Traces remain `planned` until implementation, proof, and test files exist on disk.
+All 17 requirements map one-to-one to verification conditions `VC-1` through `VC-17`. All 17 traces carry `verified` status with header modules, `Z3` proofs, `TLA+` checks, and host tests on disk.
 
 | Requirement | Condition | Phase | Owning Component | `Z3` Proof | Runtime Test |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -42,15 +42,20 @@ All 17 requirements map one-to-one to verification conditions `VC-1` through `VC
 Run these checks before completing any change:
 
 ```bash
+# Initialize the Vanguard submodule (git@github.com:JNUK-AI/Vanguard.git)
+git submodule update --init --recursive
+
 # Validate SysML v2 models with syster (staged with VanguardNormative)
 syster -v --no-stdlib /tmp/valiant-sysml-stage
 
-# Build and run host unit, property-based, and integration tests
-cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-cmake --build build
-ctest --test-dir build --output-on-failure
+# Build Valiant, verify self-hosting fixed point and staged install, and run all gates
+make
+make install DESTDIR=/tmp/valiant-stage
+make uninstall DESTDIR=/tmp/valiant-stage
+make test
+make verify
 
-# Run Vanguard formal verification and quality gates
+# Run Vanguard verification gates directly
 python3 tools/vanguard/vanguard.py sysml-verify . build
 python3 tools/vanguard/vanguard.py dag .
 python3 tools/vanguard/vanguard.py format .

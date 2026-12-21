@@ -28,6 +28,7 @@ package ValiantAstModel {
         doc /* Operational mode of the recursive-descent CMake parser. */
         enum TopLevel;
         enum LineComment;
+        enum BracketComment;
         enum CommandHeader;
         enum ArgumentList;
         enum QuotedLiteral;
@@ -237,6 +238,11 @@ package ValiantAstModel {
         out attribute serializedText : ScalarValues::String;
     }
 
+    action def VisitAstAction {
+        doc /* Dispatches File, Command, and Argument AST nodes to an AstVisitor. */
+        in item astFile : File;
+    }
+
     state def ParserLifecycleState {
         doc /* Lifecycle state progression for the Phase 1 recursive-descent parser. */
         state TopLevel;
@@ -261,6 +267,7 @@ package ValiantAstModel {
         action parseVarRef : ParseVariableReferenceAction;
         action parseEscape : ParseEscapeSequenceAction;
         action serializeAst : SerializeAstAction;
+        action visitAst : VisitAstAction;
 
         part contract : Phase1AstContract;
         state lifecycle : ParserLifecycleState;

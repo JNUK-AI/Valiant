@@ -1,0 +1,235 @@
+#include "valiant/codegen/makefile_generator.hpp"
+#include "valiant/model/project_model.hpp"
+#include "valiant/parser/parser.hpp"
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <stdexcept>
+#include <string>
+
+namespace {
+
+class TempBuildWorkspace {
+public:
+    explicit TempBuildWorkspace(const std::string& suffix)
+        : path_(std::filesystem::temp_directory_path() / ("valiant_test_p3_" + suffix))
+    {
+        std::filesystem::remove_all(path_);
+        std::filesystem::create_directories(path_);
+    }
+
+    ~TempBuildWorkspace()
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(path_, ec);
+    }
+
+    void write_file(const std::string& rel, const std::string& content) const
+    {
+        const std::filesystem::path full = path_ / rel;
+        std::filesystem::create_directories(full.parent_path());
+        std::ofstream ofs(full);
+        ofs << content;
+    }
+
+    const std::filesystem::path& path() const { return path_; }
+
+private:
+    std::filesystem::path path_;
+};
+
+TEST(Phase3Makefile, EmitsPosixHeaderVariablesAndTopologicalRules)
+{
+    TempBuildWorkspace ws("layout");
+    ws.write_file("src/lib.c", "int add_one(int x) { return x + 1; }\n");
+    ws.write_file("src/main.cpp", "extern \"C\" int add_one(int);\nint main() { return add_one(41) - 42; }\n");
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.20)\n"
+                              "project(Mixed LANGUAGES C CXX)\n"
+                              "add_library(core STATIC src/lib.c)\n"
+                              "add_executable(app src/main.cpp)\n"
+                              "target_link_libraries(app PRIVATE core)\n";
+
+    valiant::parser::Parser parser(cmake, "CMakeLists.txt");
+    valiant::model::ProjectModelBuilder builder(ws.path());
+    const valiant::model::Project project = builder.build(parser.parse());
+
+    valiant::codegen::MakefileGenerator generator;
+    const std::string makefile = generator.generate(project, ws.path(), ws.path());
+
+    EXPECT_TRUE(makefile.starts_with(".POSIX:\n"));
+    EXPECT_NE(makefile.find("CC :::= cc"), std::string::npos);
+    EXPECT_NE(makefile.find("CXX :::= c++"), std::string::npos);
+    EXPECT_NE(makefile.find("AR :::= ar"), std::string::npos);
+    EXPECT_NE(makefile.find("core_SOURCES :::= src/lib.c"), std::string::npos);
+    EXPECT_NE(makefile.find("core_OBJECTS :::= build/core/src/lib.o"), std::string::npos);
+    EXPECT_NE(makefile.find("app_SOURCES :::= src/main.cpp"), std::string::npos);
+    EXPECT_NE(makefile.find("app_OBJECTS :::= build/app/src/main.o"), std::string::npos);
+    EXPECT_NE(makefile.find("build/core/src/lib.o: src/lib.c"), std::string::npos);
+    EXPECT_NE(makefile.find("build/app/src/main.o: src/main.cpp"), std::string::npos);
+    EXPECT_NE(makefile.find("@mkdir -p $(@D)"), std::string::npos);
+    EXPECT_NE(makefile.find(".PHONY: all clean"), std::string::npos);
+
+    const std::size_t lib_pos = makefile.find("libcore.a:");
+    const std::size_t app_pos = makefile.find("app:");
+    ASSERT_NE(lib_pos, std::string::npos);
+    ASSERT_NE(app_pos, std::string::npos);
+    EXPECT_LT(lib_pos, app_pos);
+}
+
+TEST(Phase3Makefile, PassesDryRunAndBuildsExecutableViaMake)
+{
+    TempBuildWorkspace ws("live_make");
+    ws.write_file("include/math_api.h", "#pragma once\nint square_val(int x);\n");
+    ws.write_file("src/math_api.cpp", "#include \"math_api.h\"\nint square_val(int x) { return x * x; }\n");
+    ws.write_file("src/main.cpp", "#include \"math_api.h\"\nint main() { return square_val(3) == 9 ? 0 : 1; }\n");
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.20)\n"
+                              "project(LiveMake LANGUAGES CXX)\n"
+                              "add_library(mathlib STATIC src/math_api.cpp)\n"
+                              "target_include_directories(mathlib PUBLIC include)\n"
+                              "add_executable(runner src/main.cpp)\n"
+                              "target_link_libraries(runner PRIVATE mathlib)\n";
+
+    valiant::parser::Parser parser(cmake, "CMakeLists.txt");
+    valiant::model::ProjectModelBuilder builder(ws.path());
+    const valiant::model::Project project = builder.build(parser.parse());
+
+    valiant::codegen::MakefileGenerator generator;
+    ws.write_file("Makefile", generator.generate(project, ws.path(), ws.path()));
+
+    const std::string dry_cmd = "make -C \"" + ws.path().string() + "\" -n >/dev/null";
+    EXPECT_EQ(std::system(dry_cmd.c_str()), 0);
+
+    const std::string build_cmd = "CCACHE_DISABLE=1 make -C \"" + ws.path().string() + "\" >/dev/null";
+    EXPECT_EQ(std::system(build_cmd.c_str()), 0);
+
+    const std::string run_cmd = "\"" + (ws.path() / "runner").string() + "\"";
+    EXPECT_EQ(std::system(run_cmd.c_str()), 0);
+
+    const std::string clean_cmd = "make -C \"" + ws.path().string() + "\" clean >/dev/null";
+    EXPECT_EQ(std::system(clean_cmd.c_str()), 0);
+    EXPECT_FALSE(std::filesystem::exists(ws.path() / "runner"));
+}
+
+TEST(Phase3Makefile, BuildsSharedLibraryTransitiveStaticChainAndOutOfSource)
+{
+    TempBuildWorkspace ws("out_of_source");
+    ws.write_file("src_dir/inc_a/a.h", "#pragma once\nextern \"C\" int val_a();\n");
+    ws.write_file("src_dir/a.cpp", "#include \"a.h\"\nint val_a() { return 20; }\n");
+    ws.write_file("src_dir/inc_b/b.h", "#pragma once\nextern \"C\" int val_b();\n");
+    ws.write_file("src_dir/b.cpp", "#include \"a.h\"\n#include \"b.h\"\nint val_b() { return val_a() + 22; }\n");
+    ws.write_file("src_dir/c.cpp", "extern \"C\" int val_b();\nextern \"C\" int val_c() { return val_b(); }\n");
+    ws.write_file("src_dir/main.c", "extern int val_c(void);\nint main(void) { return val_c() == 42 ? 0 : 1; }\n");
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.20)\n"
+                              "project(Transitive LANGUAGES C CXX)\n"
+                              "add_library(liba STATIC a.cpp)\n"
+                              "target_include_directories(liba PUBLIC inc_a)\n"
+                              "add_library(libb STATIC b.cpp)\n"
+                              "target_include_directories(libb PUBLIC inc_b)\n"
+                              "target_link_libraries(libb PUBLIC liba)\n"
+                              "add_library(libc SHARED c.cpp)\n"
+                              "target_link_libraries(libc PRIVATE libb)\n"
+                              "add_executable(app main.c)\n"
+                              "target_link_libraries(app PRIVATE libc)\n";
+
+    const std::filesystem::path src_dir = ws.path() / "src_dir";
+    const std::filesystem::path build_dir = ws.path() / "build_dir";
+    std::filesystem::create_directories(build_dir);
+
+    valiant::parser::Parser parser(cmake, "CMakeLists.txt");
+    valiant::model::ProjectModelBuilder builder(src_dir);
+    const valiant::model::Project project = builder.build(parser.parse());
+
+    valiant::codegen::MakefileGenerator generator;
+    ws.write_file("build_dir/Makefile", generator.generate(project, src_dir, build_dir));
+
+    const std::string dry_cmd = "make -C \"" + build_dir.string() + "\" -n >/dev/null";
+    EXPECT_EQ(std::system(dry_cmd.c_str()), 0);
+
+    const std::string build_cmd = "CCACHE_DISABLE=1 make -C \"" + build_dir.string() + "\" >/dev/null";
+    EXPECT_EQ(std::system(build_cmd.c_str()), 0);
+
+    const std::string run_cmd = "\"" + (build_dir / "app").string() + "\"";
+    EXPECT_EQ(std::system(run_cmd.c_str()), 0);
+}
+
+TEST(Phase3Makefile, RejectsUnsupportedSourceExtensionAndMatchesCmake)
+{
+    TempBuildWorkspace ws("cmake_equiv");
+    ws.write_file("main.cpp", "int main() { return (6 * 7) == 42 ? 0 : 1; }\n");
+    ws.write_file("bad.xyz", "ignored\n");
+
+    const std::string bad_cmake = "add_executable(bad bad.xyz)\n";
+    valiant::parser::Parser bad_parser(bad_cmake, "CMakeLists.txt");
+    valiant::model::ProjectModelBuilder bad_builder(ws.path());
+    valiant::codegen::MakefileGenerator gen;
+    EXPECT_THROW(gen.generate(bad_builder.build(bad_parser.parse()), ws.path(), ws.path()), std::runtime_error);
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.20)\n"
+                              "project(Equiv LANGUAGES CXX)\n"
+                              "add_executable(equiv_app main.cpp)\n";
+    ws.write_file("CMakeLists.txt", cmake);
+
+    valiant::parser::Parser parser(cmake, "CMakeLists.txt");
+    valiant::model::ProjectModelBuilder builder(ws.path());
+    ws.write_file("valiant_build/Makefile", gen.generate(builder.build(parser.parse()), ws.path(), ws.path() / "valiant_build"));
+
+    const std::string v_cmd = "CCACHE_DISABLE=1 make -C \"" + (ws.path() / "valiant_build").string() + "\" >/dev/null";
+    ASSERT_EQ(std::system(v_cmd.c_str()), 0);
+    const int v_status = std::system(("\"" + (ws.path() / "valiant_build/equiv_app").string() + "\"").c_str());
+    EXPECT_EQ(v_status, 0);
+
+    const std::string ref_cmd = "CCACHE_DISABLE=1 c++ -std=c++23 -O2 \"" + (ws.path() / "main.cpp").string()
+        + "\" -o \"" + (ws.path() / "ref_app").string() + "\"";
+    ASSERT_EQ(std::system(ref_cmd.c_str()), 0);
+    EXPECT_EQ(std::system(("\"" + (ws.path() / "ref_app").string() + "\"").c_str()), v_status);
+
+    if (std::system("command -v cmake >/dev/null 2>&1") == 0) {
+        const std::string cm_cfg = "CCACHE_DISABLE=1 cmake -S \"" + ws.path().string() + "\" -B \""
+            + (ws.path() / "cm_build").string() + "\" -DCMAKE_CXX_COMPILER=/usr/bin/g++ >/dev/null 2>&1";
+        const std::string cm_bld = "CCACHE_DISABLE=1 cmake --build \"" + (ws.path() / "cm_build").string() + "\" >/dev/null";
+        ASSERT_EQ(std::system(cm_cfg.c_str()), 0);
+        ASSERT_EQ(std::system(cm_bld.c_str()), 0);
+        EXPECT_EQ(std::system(("\"" + (ws.path() / "cm_build/equiv_app").string() + "\"").c_str()), v_status);
+    }
+}
+
+TEST(Phase3Makefile, OrdersDiamondStaticArchivesAndSanitizesObjectPaths)
+{
+    const std::string up_obj = valiant::codegen::MakefileGenerator::object_path_for("app", "../common/u.cpp");
+    const std::string abs_obj = valiant::codegen::MakefileGenerator::object_path_for("app", "/tmp/gen.cpp");
+    EXPECT_TRUE(up_obj.starts_with("build/app/"));
+    EXPECT_EQ(up_obj.find(".."), std::string::npos);
+    EXPECT_TRUE(abs_obj.starts_with("build/app/"));
+    EXPECT_EQ(abs_obj.find(".."), std::string::npos);
+
+    TempBuildWorkspace ws("diamond_static");
+    ws.write_file("base.c", "int base_fn(void) { return 42; }\n");
+    ws.write_file("mid.c", "extern int base_fn(void);\nint mid_fn(void) { return base_fn(); }\n");
+    ws.write_file("main.c", "extern int mid_fn(void);\nint main(void) { return mid_fn() == 42 ? 0 : 1; }\n");
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.20)\n"
+                              "project(Diamond LANGUAGES C)\n"
+                              "add_library(libbase STATIC base.c)\n"
+                              "add_library(libmid STATIC mid.c)\n"
+                              "target_link_libraries(libmid PRIVATE libbase)\n"
+                              "add_executable(app main.c)\n"
+                              "target_link_libraries(app PRIVATE libbase libmid)\n";
+
+    valiant::parser::Parser parser(cmake, "CMakeLists.txt");
+    valiant::model::ProjectModelBuilder builder(ws.path());
+    const valiant::model::Project project = builder.build(parser.parse());
+
+    valiant::codegen::MakefileGenerator gen;
+    ws.write_file("Makefile", gen.generate(project, ws.path(), ws.path()));
+
+    const std::string build_cmd = "CCACHE_DISABLE=1 make -C \"" + ws.path().string() + "\" >/dev/null";
+    EXPECT_EQ(std::system(build_cmd.c_str()), 0);
+    EXPECT_EQ(std::system(("\"" + (ws.path() / "app").string() + "\"").c_str()), 0);
+}
+
+} // namespace

@@ -7,7 +7,7 @@ Follow [AGENTS.md](AGENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [README.m
 1. Update the governing requirement in `models/sysml/*.sysml` before editing C++23 code or proofs.
 2. Add or update the `Z3` obligation under `verification/smt/` and tests under `tests/host/`.
 3. Implement the smallest C++23 change under `include/valiant/` or `src/cli/` for that contract.
-4. Run `ctest` and all `tools/vanguard/vanguard.py` gates, and update docs together.
+4. Run `make verify` and update documentation in the same change.
 
 ## Formal Verification
 

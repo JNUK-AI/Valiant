@@ -6,8 +6,9 @@ package ValiantVerification {
         doc /* Traces parsing completeness for grammar-conforming inputs. */
         @VerificationTrace {
             requirementId = "REQ-VL-001";
+            proofScope = "REQ-VL-001: Grammar-conforming inputs terminate in AcceptEof without parser fault.";
             subsystem = "Parser";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 1";
             component = "include/valiant/parser/parser.hpp";
             smtProof = "verification/smt/REQ-VL-001.py";
@@ -21,8 +22,9 @@ package ValiantVerification {
         doc /* Traces source location tracking across all parsed AST nodes. */
         @VerificationTrace {
             requirementId = "REQ-VL-002";
+            proofScope = "REQ-VL-002: Every AST node keeps one-based line and column and bounded offset.";
             subsystem = "Parser";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 1";
             component = "include/valiant/ast/ast.hpp, include/valiant/parser/parser.hpp";
             smtProof = "verification/smt/REQ-VL-002.py";
@@ -36,8 +38,9 @@ package ValiantVerification {
         doc /* Traces mutually exclusive argument variant classification. */
         @VerificationTrace {
             requirementId = "REQ-VL-003";
+            proofScope = "REQ-VL-003: Each parsed argument populates exactly one variant alternative.";
             subsystem = "Parser";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 1";
             component = "include/valiant/ast/ast.hpp, include/valiant/ast/visitor.hpp";
             smtProof = "verification/smt/REQ-VL-003.py";
@@ -51,8 +54,9 @@ package ValiantVerification {
         doc /* Traces escape sequence decoding and rejection of invalid escapes. */
         @VerificationTrace {
             requirementId = "REQ-VL-004";
+            proofScope = "REQ-VL-004: Known escapes decode deterministically and invalid alphanumeric escapes fail.";
             subsystem = "Parser";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 1";
             component = "include/valiant/parser/parser.hpp";
             smtProof = "verification/smt/REQ-VL-004.py";
@@ -66,8 +70,9 @@ package ValiantVerification {
         doc /* Traces verbatim preservation of normal, environment, and cache variable references. */
         @VerificationTrace {
             requirementId = "REQ-VL-005";
+            proofScope = "REQ-VL-005: Unescaped variable references remain textually intact after parsing.";
             subsystem = "Parser";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 1";
             component = "include/valiant/parser/parser.hpp";
             smtProof = "verification/smt/REQ-VL-005.py";
@@ -81,8 +86,9 @@ package ValiantVerification {
         doc /* Traces equality of opening and closing equals counts in bracket arguments. */
         @VerificationTrace {
             requirementId = "REQ-VL-006";
+            proofScope = "REQ-VL-006: Opening and closing bracket delimiters contain equal counts of equals signs.";
             subsystem = "Parser";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 1";
             component = "include/valiant/parser/parser.hpp";
             smtProof = "verification/smt/REQ-VL-006.py";
@@ -96,8 +102,9 @@ package ValiantVerification {
         doc /* Traces AST serialization and reparse equivalence. */
         @VerificationTrace {
             requirementId = "REQ-VL-007";
+            proofScope = "REQ-VL-007: Reparsing a serialized AST produces a structurally equivalent File node.";
             subsystem = "Parser";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 1";
             component = "include/valiant/ast/serializer.hpp";
             smtProof = "verification/smt/REQ-VL-007.py";
@@ -111,8 +118,9 @@ package ValiantVerification {
         doc /* Traces duplicate target name detection in the project model registry. */
         @VerificationTrace {
             requirementId = "REQ-VL-008";
+            proofScope = "REQ-VL-008: Distinct targets in a project cannot share the same target name.";
             subsystem = "ProjectModel";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 2";
             component = "include/valiant/model/project_model.hpp";
             smtProof = "verification/smt/REQ-VL-008.py";
@@ -126,8 +134,9 @@ package ValiantVerification {
         doc /* Traces target reference validation in link and include commands. */
         @VerificationTrace {
             requirementId = "REQ-VL-009";
+            proofScope = "REQ-VL-009: Target property commands reference an already registered target.";
             subsystem = "ProjectModel";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 2";
             component = "include/valiant/model/project_model.hpp";
             smtProof = "verification/smt/REQ-VL-009.py";
@@ -141,8 +150,9 @@ package ValiantVerification {
         doc /* Traces source file existence validation relative to project root. */
         @VerificationTrace {
             requirementId = "REQ-VL-010";
+            proofScope = "REQ-VL-010: Every declared source path exists on disk or is marked generated.";
             subsystem = "ProjectModel";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 2";
             component = "include/valiant/model/project_model.hpp";
             smtProof = "verification/smt/REQ-VL-010.py";
@@ -156,8 +166,9 @@ package ValiantVerification {
         doc /* Traces cycle detection across the target dependency graph. */
         @VerificationTrace {
             requirementId = "REQ-VL-011";
+            proofScope = "REQ-VL-011: Every internal dependency edge obeys strict topological rank order.";
             subsystem = "ProjectModel";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 2";
             component = "include/valiant/model/project_model.hpp";
             smtProof = "verification/smt/REQ-VL-011.py";
@@ -171,8 +182,9 @@ package ValiantVerification {
         doc /* Traces complete dispatch or rejection of every AST command. */
         @VerificationTrace {
             requirementId = "REQ-VL-012";
+            proofScope = "REQ-VL-012: Each AST command is either supported or explicitly rejected.";
             subsystem = "ProjectModel";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 2";
             component = "include/valiant/model/project_model.hpp";
             smtProof = "verification/smt/REQ-VL-012.py";
@@ -186,8 +198,9 @@ package ValiantVerification {
         doc /* Traces POSIX.1-2024 make -n dry-run validation of emitted Makefiles. */
         @VerificationTrace {
             requirementId = "REQ-VL-013";
+            proofScope = "REQ-VL-013: Emitted Makefile starts with .POSIX: and passes make -n dry-run validation.";
             subsystem = "MakefileGenerator";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 3";
             component = "include/valiant/codegen/makefile_generator.hpp";
             smtProof = "verification/smt/REQ-VL-013.py";
@@ -201,8 +214,9 @@ package ValiantVerification {
         doc /* Traces build output equivalence between Valiant and CMake builds. */
         @VerificationTrace {
             requirementId = "REQ-VL-014";
+            proofScope = "REQ-VL-014: Built artifacts match reference CMake build flags and outputs.";
             subsystem = "MakefileGenerator";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 3";
             component = "include/valiant/codegen/makefile_generator.hpp";
             smtProof = "verification/smt/REQ-VL-014.py";
@@ -216,8 +230,9 @@ package ValiantVerification {
         doc /* Traces topological emission order of internal library rules. */
         @VerificationTrace {
             requirementId = "REQ-VL-015";
+            proofScope = "REQ-VL-015: Every linked internal library rule appears before its dependent rule.";
             subsystem = "MakefileGenerator";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 3";
             component = "include/valiant/codegen/makefile_generator.hpp";
             smtProof = "verification/smt/REQ-VL-015.py";
@@ -231,8 +246,9 @@ package ValiantVerification {
         doc /* Traces relative path resolution for sources and build objects. */
         @VerificationTrace {
             requirementId = "REQ-VL-016";
+            proofScope = "REQ-VL-016: Object paths stay under build/<target>/ and sources resolve from buildDir.";
             subsystem = "MakefileGenerator";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 3";
             component = "include/valiant/codegen/makefile_generator.hpp";
             smtProof = "verification/smt/REQ-VL-016.py";
@@ -246,8 +262,9 @@ package ValiantVerification {
         doc /* Traces coverage of all supported source extensions by explicit POSIX.1-2024 compile rules. */
         @VerificationTrace {
             requirementId = "REQ-VL-017";
+            proofScope = "REQ-VL-017: Every target source file maps to an emitted POSIX.1-2024 object compile rule.";
             subsystem = "MakefileGenerator";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 3";
             component = "include/valiant/codegen/makefile_generator.hpp";
             smtProof = "verification/smt/REQ-VL-017.py";
