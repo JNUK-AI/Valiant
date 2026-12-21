@@ -1,0 +1,72 @@
+# Valiant Agent and Contributor Guide
+
+This guide defines the mandatory rules for agents and contributors working in Valiant.
+
+## Core Principles
+
+- **Model First:** Update `models/sysml/*.sysml` before changing requirements, headers, proofs, or verification logic.
+- **Direct Documentation:** Add a direct `doc /* ... */` block to every `SysML` v2 `package` and definition.
+- **Wired Definitions:** Wire every `part def`, `port def`, and `action def` to at least one usage.
+- **Zero-Orphan Traceability:** Trace every implementation file under `include/` and `src/` to a requirement or `verification/TCB.md`.
+- **Symbol-Level Binding:** Add Doxygen `///` comments and `@satisfies REQ-VL-XXX` to every C++23 declaration under `include/valiant/`.
+- **Module `DAG` Isolation:** Respect include edges declared in `ModuleDagSpec` across `ast`, `parser`, `model`, `codegen`, and `cli`.
+- **WebKit Formatting:** Format all C++23 headers, sources, tests, and fuzz targets with `clang-format -style=WebKit`. Avoid `using namespace` directives.
+- **Shared Verified Libraries:** Use only the C++23 standard library and `POSIX.1-2024` directly. Reuse, extend, or create extra libraries in `../victorios/userspace/libs/` with local `SysML` v2 models and proofs.
+
+## Requirement Ownership Map
+
+All 17 requirements map one-to-one to verification conditions `VC-1` through `VC-17`. Traces remain `planned` until implementation, proof, and test files exist on disk.
+
+| Requirement | Condition | Phase | Owning Component | `Z3` Proof | Runtime Test |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `REQ-VL-001` | `VC-1` | Phase 1 | `include/valiant/parser/parser.hpp` | `verification/smt/REQ-VL-001.py` | `tests/host/test_phase1_parser.cpp` |
+| `REQ-VL-002` | `VC-2` | Phase 1 | `include/valiant/ast/ast.hpp`, `include/valiant/parser/parser.hpp` | `verification/smt/REQ-VL-002.py` | `tests/host/test_phase1_parser.cpp` |
+| `REQ-VL-003` | `VC-3` | Phase 1 | `include/valiant/ast/ast.hpp`, `include/valiant/ast/visitor.hpp` | `verification/smt/REQ-VL-003.py` | `tests/host/test_phase1_parser.cpp` |
+| `REQ-VL-004` | `VC-4` | Phase 1 | `include/valiant/parser/parser.hpp` | `verification/smt/REQ-VL-004.py` | `tests/host/test_phase1_parser.cpp` |
+| `REQ-VL-005` | `VC-5` | Phase 1 | `include/valiant/parser/parser.hpp` | `verification/smt/REQ-VL-005.py` | `tests/host/test_phase1_parser.cpp` |
+| `REQ-VL-006` | `VC-6` | Phase 1 | `include/valiant/parser/parser.hpp` | `verification/smt/REQ-VL-006.py` | `tests/host/test_phase1_parser.cpp` |
+| `REQ-VL-007` | `VC-7` | Phase 1 | `include/valiant/ast/serializer.hpp` | `verification/smt/REQ-VL-007.py` | `tests/host/test_phase1_parser.cpp` |
+| `REQ-VL-008` | `VC-8` | Phase 2 | `include/valiant/model/project_model.hpp` | `verification/smt/REQ-VL-008.py` | `tests/host/test_phase2_model.cpp` |
+| `REQ-VL-009` | `VC-9` | Phase 2 | `include/valiant/model/project_model.hpp` | `verification/smt/REQ-VL-009.py` | `tests/host/test_phase2_model.cpp` |
+| `REQ-VL-010` | `VC-10` | Phase 2 | `include/valiant/model/project_model.hpp` | `verification/smt/REQ-VL-010.py` | `tests/host/test_phase2_model.cpp` |
+| `REQ-VL-011` | `VC-11` | Phase 2 | `include/valiant/model/project_model.hpp` | `verification/smt/REQ-VL-011.py` | `tests/host/test_phase2_model.cpp` |
+| `REQ-VL-012` | `VC-12` | Phase 2 | `include/valiant/model/project_model.hpp` | `verification/smt/REQ-VL-012.py` | `tests/host/test_phase2_model.cpp` |
+| `REQ-VL-013` | `VC-13` | Phase 3 | `include/valiant/codegen/makefile_generator.hpp` | `verification/smt/REQ-VL-013.py` | `tests/host/test_phase3_makefile.cpp` |
+| `REQ-VL-014` | `VC-14` | Phase 3 | `include/valiant/codegen/makefile_generator.hpp` | `verification/smt/REQ-VL-014.py` | `tests/host/test_phase3_makefile.cpp` |
+| `REQ-VL-015` | `VC-15` | Phase 3 | `include/valiant/codegen/makefile_generator.hpp` | `verification/smt/REQ-VL-015.py` | `tests/host/test_phase3_makefile.cpp` |
+| `REQ-VL-016` | `VC-16` | Phase 3 | `include/valiant/codegen/makefile_generator.hpp` | `verification/smt/REQ-VL-016.py` | `tests/host/test_phase3_makefile.cpp` |
+| `REQ-VL-017` | `VC-17` | Phase 3 | `include/valiant/codegen/makefile_generator.hpp` | `verification/smt/REQ-VL-017.py` | `tests/host/test_phase3_makefile.cpp` |
+
+## Mandatory Verification Commands
+
+Run these checks before completing any change:
+
+```bash
+# Validate SysML v2 models with syster (staged with VanguardNormative)
+syster -v --no-stdlib /tmp/valiant-sysml-stage
+
+# Build and run host unit, property-based, and integration tests
+cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+
+# Run Vanguard formal verification and quality gates
+python3 tools/vanguard/vanguard.py sysml-verify . build
+python3 tools/vanguard/vanguard.py dag .
+python3 tools/vanguard/vanguard.py format .
+python3 tools/vanguard/vanguard.py doxygen . build
+python3 tools/vanguard/vanguard.py ste100 . build
+python3 tools/vanguard/vanguard.py coverage . build
+python3 tools/vanguard/vanguard.py sanitizers . build
+```
+
+## Documentation and Proof Rules
+
+- **Style Compliance:** Write Markdown docs and C++ `///` comments in `ASD-STE100` active prose. Keep sentences at 25 words or fewer (20 for numbered steps).
+- **Acronym Discipline:** Wrap specialized acronyms and identifiers in backticks. Avoid forbidden modals, passive auxiliaries, contractions, and unapproved words.
+- **Per-Requirement `SMT` Proofs:** Match each `verification/smt/REQ-VL-XXX.py` module name and docstring to its `requirementId` and `proofScope`.
+- **Three-Query Rigor:** Give every `Z3` obligation an `unsat` counterexample, a `sat` witness, and a `sat` relaxed-mutant check.
+- **State-Space Model Check:** Keep `verification/tla/ValiantPipeline.tla` and its `.cfg` file green under `TLC`.
+- **`TCB` Accuracy:** Keep `verification/TCB.md` accurate and minimal so `strict_tcb_paths = true` passes.
+- **Commit and Source Conventions:** Follow [CONTRIBUTING.md](CONTRIBUTING.md) for external source citations, Conventional Commits, and `.githooks/commit-msg` setup.
+- **`SysML` Hygiene:** Avoid `block`, `struct`, and `state machine` keywords outside comments. Avoid reserved feature names (`state`, `frame`, `standard`, `message`, `done`). Use `assert satisfy requirement` for every satisfaction link.

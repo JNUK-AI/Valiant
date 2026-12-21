@@ -1,0 +1,6 @@
+# type(scope): imperative summary
+# Scope is optional. Use ! before the colon for a breaking change.
+# Example: feat(parser): decode quoted escape sequences
+#
+# Explain the reason and any compatibility impact below the subject.
+# Include relevant REQ-VL-XXX IDs and verification evidence when useful.
