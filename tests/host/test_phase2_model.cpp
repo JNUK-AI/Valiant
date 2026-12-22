@@ -135,7 +135,7 @@ TEST(Phase2Model, RejectsCyclicDependencies)
 TEST(Phase2Model, RejectsUnsupportedCommandAndInvalidProjectSyntax)
 {
     TempProjectDir dir("unsupported");
-    const std::string cmake = "set(FOO bar)\n";
+    const std::string cmake = "install(TARGETS app)\n";
     valiant::parser::Parser parser(cmake, "CMakeLists.txt");
     valiant::model::ProjectModelBuilder builder(dir.path());
     EXPECT_THROW(builder.build(parser.parse()), std::runtime_error);
@@ -203,6 +203,399 @@ TEST(Phase2Model, PropertyBasedTopologicalRankInvariants)
             EXPECT_GT(proj.find_target("t" + std::to_string(i))->topo_order,
                 proj.find_target("t" + std::to_string(i - 1))->topo_order);
         }
+    }
+}
+
+TEST(Phase2Model, EvaluatesVariablesListsAndPathComponents)
+{
+    TempProjectDir dir("vars_lists");
+    dir.touch("src/alpha.cpp");
+    dir.touch("src/beta.cpp");
+    dir.touch("src/gamma.cpp");
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
+                              "project(Vars LANGUAGES CXX)\n"
+                              "set(CMAKE_CXX_STANDARD 20)\n"
+                              "set(CMAKE_CXX_EXTENSIONS OFF)\n"
+                              "set(CMAKE_C_STANDARD 11)\n"
+                              "set(SRC_LIST src/alpha.cpp src/beta.cpp)\n"
+                              "list(APPEND SRC_LIST src/gamma.cpp)\n"
+                              "list(REMOVE_ITEM SRC_LIST src/beta.cpp)\n"
+                              "set(EMPTY_VAR \"\")\n"
+                              "list(APPEND EMPTY_VAR first second)\n"
+                              "set(BASE \"alpha\")\n"
+                              "set(DYNAMIC_SRC \"src/${BASE}.cpp\")\n"
+                              "set(OUTER \"outer_val\")\n"
+                              "set(INDIRECT \"${${OUTER_NAME}}\")\n"
+                              "set(ENV_PATH \"$ENV{PATH}\")\n"
+                              "set(CACHE_REF \"$CACHE{BASE}\")\n"
+                              "set(BRACKET_REF [[literal/${BASE}]])\n"
+                              "get_filename_component(F_NAME \"dir/sub/foo.tar.gz\" NAME)\n"
+                              "get_filename_component(F_WE \"dir/sub/foo.tar.gz\" NAME_WE)\n"
+                              "get_filename_component(F_EXT \"dir/sub/foo.tar.gz\" EXT)\n"
+                              "get_filename_component(F_DIR \"dir/sub/foo.tar.gz\" DIRECTORY)\n"
+                              "get_filename_component(F_BARE \"plain\" NAME_WE)\n"
+                              "get_filename_component(F_BARE_EXT \"plain\" EXT)\n"
+                              "get_filename_component(F_ROOT_DIR \"plain\" PATH)\n"
+                              "set(TMP_UNSET val)\n"
+                              "set(TMP_UNSET)\n"
+                              "add_executable(app ${SRC_LIST} \"${DYNAMIC_SRC}\")\n";
+
+    valiant::parser::Parser parser(cmake, "CMakeLists.txt");
+    valiant::model::ProjectModelBuilder builder(dir.path());
+    const valiant::model::Project proj = builder.build(parser.parse());
+
+    EXPECT_EQ(proj.cxx_standard, "20");
+    EXPECT_FALSE(proj.cxx_extensions);
+    EXPECT_EQ(proj.c_standard, "11");
+    const auto* app = proj.find_target("app");
+    ASSERT_NE(app, nullptr);
+    ASSERT_EQ(app->sources.size(), 3U);
+    EXPECT_EQ(app->sources[0], "src/alpha.cpp");
+    EXPECT_EQ(app->sources[1], "src/gamma.cpp");
+    EXPECT_EQ(app->sources[2], "src/alpha.cpp");
+
+    valiant::model::ScriptState st;
+    st.push_scope();
+    st.set("X", "inner");
+    EXPECT_EQ(st.get("X").value(), "inner");
+    st.set("P", "from_child", true);
+    st.unset("X");
+    EXPECT_FALSE(st.get("X").has_value());
+    st.pop_scope();
+    EXPECT_EQ(st.get("P").value(), "from_child");
+    st.list_remove_item("NONEXISTENT", { "a" });
+    st.set("NESTED_KEY", "HELLO");
+    st.set("HELLO", "WORLD");
+    EXPECT_EQ(st.expand_text("${${NESTED_KEY}}"), "WORLD");
+    EXPECT_TRUE(valiant::model::ScriptState::is_truthy("YES"));
+    EXPECT_FALSE(valiant::model::ScriptState::is_truthy(""));
+    EXPECT_FALSE(valiant::model::ScriptState::is_truthy("FOO-NOTFOUND"));
+    EXPECT_TRUE(valiant::model::ScriptState::is_truthy("42"));
+    EXPECT_FALSE(valiant::model::ScriptState::is_truthy("0"));
+}
+
+TEST(Phase2Model, EvaluatesFunctionsParseArgsForeachAndIncludes)
+{
+    TempProjectDir dir("flow_inc");
+    dir.touch("src/a.cpp");
+    dir.touch("src/b.cpp");
+    dir.touch("src/c.cpp");
+
+    std::filesystem::create_directories(dir.path() / "cmake");
+    {
+        std::ofstream ofs(dir.path() / "cmake/helper.cmake");
+        ofs << "function(reg_target NAME)\n"
+            << "    cmake_parse_arguments(ARG \"SHARED_FLAG\" \"OUT_DIR\" \"SOURCES\" ${ARGN})\n"
+            << "    if(ARG_SHARED_FLAG)\n"
+            << "        add_library(${NAME} SHARED ${ARG_SOURCES})\n"
+            << "    else()\n"
+            << "        add_executable(${NAME} ${ARG_SOURCES})\n"
+            << "    endif()\n"
+            << "    set(LAST_OUT \"${ARG_OUT_DIR}\" PARENT_SCOPE)\n"
+            << "endfunction()\n"
+            << "set(INCLUDED_LIST src/a.cpp src/b.cpp)\n";
+    }
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
+                              "project(Flow LANGUAGES CXX)\n"
+                              "include(\"${CMAKE_CURRENT_LIST_DIR}/cmake/helper.cmake\")\n"
+                              "include(\"${CMAKE_CURRENT_LIST_DIR}/cmake/missing.cmake\" OPTIONAL)\n"
+                              "set(COLLECTED \"\")\n"
+                              "foreach(SRC IN LISTS INCLUDED_LIST)\n"
+                              "    list(APPEND COLLECTED \"${SRC}\")\n"
+                              "endforeach()\n"
+                              "set(EXTRA src/c.cpp)\n"
+                              "foreach(S ${EXTRA})\n"
+                              "    list(APPEND COLLECTED \"${S}\")\n"
+                              "endforeach()\n"
+                              "reg_target(my_exe OUT_DIR bin SOURCES ${COLLECTED})\n"
+                              "reg_target(my_lib extra_unused SHARED_FLAG SOURCES src/a.cpp)\n";
+
+    valiant::parser::Parser parser(cmake, (dir.path() / "CMakeLists.txt").string());
+    valiant::model::ProjectModelBuilder builder(dir.path());
+    const valiant::model::Project proj = builder.build(parser.parse());
+
+    ASSERT_EQ(proj.targets.size(), 2U);
+    EXPECT_EQ(proj.find_target("my_exe")->sources.size(), 3U);
+    EXPECT_EQ(proj.find_target("my_lib")->type, valiant::model::TargetType::SharedLibrary);
+}
+
+TEST(Phase2Model, EvaluatesIfConditionsAcrossOperatorsAndConstants)
+{
+    TempProjectDir dir("if_ops");
+    dir.touch("src/t1.cpp");
+    dir.touch("src/t2.cpp");
+    dir.touch("src/t3.cpp");
+
+    const std::string exists_file = (dir.path() / "src/t1.cpp").generic_string();
+    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
+                              "project(IfOps LANGUAGES CXX)\n"
+                              "set(FLAG_ON ON)\n"
+                              "set(FLAG_OFF OFF)\n"
+                              "set(STR_A \"hello\")\n"
+                              "set(NUM_A 10)\n"
+                              "add_executable(base src/t1.cpp)\n"
+                              "if((DEFINED FLAG_ON AND NOT FLAG_OFF) AND (TARGET base))\n"
+                              "    add_executable(cond_true src/t2.cpp)\n"
+                              "elseif(FALSE)\n"
+                              "    add_executable(never_one src/t3.cpp)\n"
+                              "else()\n"
+                              "    add_executable(never_two src/t3.cpp)\n"
+                              "endif()\n"
+                              "if(FALSE OR \"0\")\n"
+                              "    add_executable(never_three src/t3.cpp)\n"
+                              "elseif(STR_A STREQUAL \"hello\" AND NUM_A EQUAL 10 AND EXISTS \""
+        + exists_file
+        + "\")\n"
+          "    add_executable(cond_elseif src/t3.cpp)\n"
+          "endif()\n"
+          "if(DEFINED ENV{PATH} AND \"1\")\n"
+          "    set(ENV_OK TRUE)\n"
+          "endif()\n"
+          "if(FALSE)\n"
+          "    set(SKIP 1)\n"
+          "else()\n"
+          "    set(ELSE_TAKEN 1)\n"
+          "endif()\n"
+          "if(NOT DEFINED UNDEF_VAR AND NOT \"false_str\" AND NOT UNDEF_VAR)\n"
+          "    set(UNDEF_OK TRUE)\n"
+          "endif()\n"
+          "if(TRUE)\n"
+          "    if(FALSE)\n"
+          "        set(NESTED_SKIP 1)\n"
+          "    endif()\n"
+          "endif()\n";
+
+    valiant::parser::Parser parser(cmake, "CMakeLists.txt");
+    valiant::model::ProjectModelBuilder builder(dir.path());
+    const valiant::model::Project proj = builder.build(parser.parse());
+
+    EXPECT_NE(proj.find_target("base"), nullptr);
+    EXPECT_NE(proj.find_target("cond_true"), nullptr);
+    EXPECT_NE(proj.find_target("cond_elseif"), nullptr);
+    EXPECT_EQ(proj.find_target("never_one"), nullptr);
+    EXPECT_EQ(proj.find_target("never_two"), nullptr);
+    EXPECT_EQ(proj.find_target("never_three"), nullptr);
+}
+
+TEST(Phase2Model, DiscoversHostPackagesProgramsConfiguresAndExecutes)
+{
+    TempProjectDir dir("host_disc");
+    dir.touch("src/main.cpp");
+
+    {
+        std::ofstream ofs(dir.path() / "tpl.in");
+        ofs << "NAME=@PROJ_TAG@ DOLLAR=${PROJ_TAG}\n";
+    }
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
+                              "project(HostDisc LANGUAGES CXX)\n"
+                              "find_package(GTest REQUIRED)\n"
+                              "find_package(Python3 REQUIRED COMPONENTS Interpreter)\n"
+                              "find_program(SH_BIN NAMES sh HINTS /bin REQUIRED)\n"
+                              "find_program(NO_BIN nonexistent_valiant_tool_xyz)\n"
+                              "set(PROJ_TAG \"Valiant\")\n"
+                              "configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/tpl.in\" \"${CMAKE_CURRENT_BINARY_DIR}/out_at.txt\" @ONLY)\n"
+                              "configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/tpl.in\" \"${CMAKE_CURRENT_BINARY_DIR}/out_full.txt\")\n"
+                              "configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/tpl.in\" \"${CMAKE_CURRENT_BINARY_DIR}/out_full.txt\")\n"
+                              "file(MAKE_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}/sub/dir\")\n"
+                              "execute_process(\n"
+                              "    COMMAND \"${SH_BIN}\" -c \"echo hello_proc\"\n"
+                              "    WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}/sub/dir\"\n"
+                              "    OUTPUT_VARIABLE PROC_OUT\n"
+                              "    ERROR_VARIABLE PROC_ERR\n"
+                              "    RESULT_VARIABLE PROC_RC\n"
+                              "    OUTPUT_STRIP_TRAILING_WHITESPACE\n"
+                              "    ERROR_STRIP_TRAILING_WHITESPACE\n"
+                              ")\n"
+                              "add_executable(app src/main.cpp)\n"
+                              "target_link_libraries(app PRIVATE GTest::gtest_main)\n";
+
+    const std::filesystem::path bld = dir.path() / "bld";
+    valiant::parser::Parser parser(cmake, "CMakeLists.txt");
+    valiant::model::ProjectModelBuilder builder(dir.path(), { }, bld, "valiant");
+    const valiant::model::Project proj = builder.build(parser.parse());
+
+    ASSERT_NE(proj.find_imported_target("GTest::gtest_main"), nullptr);
+    EXPECT_TRUE(std::filesystem::exists(bld / "sub/dir"));
+
+    std::ifstream f_at(bld / "out_at.txt");
+    std::string line_at;
+    std::getline(f_at, line_at);
+    EXPECT_EQ(line_at, "NAME=Valiant DOLLAR=${PROJ_TAG}");
+
+    std::ifstream f_full(bld / "out_full.txt");
+    std::string line_full;
+    std::getline(f_full, line_full);
+    EXPECT_EQ(line_full, "NAME=Valiant DOLLAR=Valiant");
+}
+
+TEST(Phase2Model, RegistersCustomRulesCompileOptionsAndTests)
+{
+    TempProjectDir dir("custom_opts_tests");
+    dir.touch("src/lib.cpp");
+    dir.touch("src/app.cpp");
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
+                              "project(CustomModel LANGUAGES CXX)\n"
+                              "add_library(mylib STATIC src/lib.cpp)\n"
+                              "target_compile_options(mylib PUBLIC -Wall -Wextra BEFORE)\n"
+                              "add_executable(myapp src/app.cpp)\n"
+                              "target_compile_options(myapp PRIVATE -Werror)\n"
+                              "target_link_libraries(myapp PRIVATE mylib)\n"
+                              "add_custom_command(\n"
+                              "    OUTPUT \"${CMAKE_CURRENT_BINARY_DIR}/gen.txt\"\n"
+                              "    COMMAND touch \"${CMAKE_CURRENT_BINARY_DIR}/gen.txt\"\n"
+                              "    DEPENDS src/app.cpp\n"
+                              "    WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}\"\n"
+                              "    COMMENT \"Generating gen.txt\"\n"
+                              "    VERBATIM\n"
+                              ")\n"
+                              "add_custom_target(gen_target ALL\n"
+                              "    COMMAND echo done\n"
+                              "    DEPENDS \"${CMAKE_CURRENT_BINARY_DIR}/gen.txt\"\n"
+                              "    WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}\"\n"
+                              "    COMMENT \"Running gen_target\"\n"
+                              "    VERBATIM\n"
+                              ")\n"
+                              "enable_testing()\n"
+                              "add_test(NAME run_app COMMAND myapp --flag WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}\")\n";
+
+    valiant::parser::Parser parser(cmake, "CMakeLists.txt");
+    valiant::model::ProjectModelBuilder builder(dir.path());
+    const valiant::model::Project proj = builder.build(parser.parse());
+
+    EXPECT_TRUE(proj.testing_enabled);
+    ASSERT_EQ(proj.custom_commands.size(), 1U);
+    ASSERT_EQ(proj.custom_targets.size(), 1U);
+    EXPECT_TRUE(proj.custom_targets[0].all);
+    ASSERT_EQ(proj.tests.size(), 1U);
+    EXPECT_EQ(proj.find_target("mylib")->public_compile_options.size(), 2U);
+    EXPECT_EQ(proj.find_target("myapp")->compile_options.size(), 1U);
+}
+
+TEST(Phase2Model, RejectsUnmatchedAndUnterminatedControlBlocks)
+{
+    TempProjectDir dir("bad_blocks");
+    valiant::model::ProjectModelBuilder builder(dir.path());
+
+    for (const std::string bad : {
+             "endif()\n",
+             "else()\n",
+             "elseif(TRUE)\n",
+             "endforeach()\n",
+             "endfunction()\n",
+             "if(TRUE)\n",
+             "if(TRUE)\nelse()\nelse()\nendif()\n",
+             "foreach(X a)\n",
+             "foreach()\nendforeach()\n",
+             "function(f)\n",
+             "function()\nendfunction()\n",
+             "if()\nendif()\n",
+             "if((TRUE)\nendif()\n",
+             "if(TRUE FALSE)\nendif()\n",
+             "if(DEFINED)\nendif()\n",
+             "if(EXISTS)\nendif()\n",
+             "if(TARGET)\nendif()\n",
+         }) {
+        valiant::parser::Parser parser(bad, "CMakeLists.txt");
+        EXPECT_THROW(builder.build(parser.parse()), std::runtime_error) << bad;
+    }
+}
+
+TEST(Phase2Model, RejectsControlFlowDepthAndIncludeFaults)
+{
+    TempProjectDir dir("depth_faults");
+    {
+        std::ofstream ofs(dir.path() / "self.cmake");
+        ofs << "include(self.cmake)\n";
+    }
+    valiant::model::ProjectModelBuilder builder(dir.path());
+
+    const std::string inc_loop = "include(self.cmake)\n";
+    EXPECT_THROW(builder.build(valiant::parser::Parser(inc_loop, "CMakeLists.txt").parse()), std::runtime_error);
+
+    const std::string inc_missing = "include(does_not_exist.cmake)\n";
+    EXPECT_THROW(builder.build(valiant::parser::Parser(inc_missing, "CMakeLists.txt").parse()), std::runtime_error);
+
+    const std::string inc_bad_opt = "include(self.cmake BOGUS)\n";
+    EXPECT_THROW(builder.build(valiant::parser::Parser(inc_bad_opt, "CMakeLists.txt").parse()), std::runtime_error);
+
+    const std::string inc_empty = "include()\n";
+    EXPECT_THROW(builder.build(valiant::parser::Parser(inc_empty, "CMakeLists.txt").parse()), std::runtime_error);
+
+    const std::string fn_loop = "function(recurse)\nrecurse()\nendfunction()\nrecurse()\n";
+    EXPECT_THROW(builder.build(valiant::parser::Parser(fn_loop, "CMakeLists.txt").parse()), std::runtime_error);
+}
+
+TEST(Phase2Model, RejectsHostDiscoveryAndExecutionFaults)
+{
+    TempProjectDir dir("host_faults");
+    dir.touch("tpl.in");
+    valiant::model::ProjectModelBuilder builder(dir.path());
+
+    for (const std::string bad : {
+             "find_package()\n",
+             "find_package(UnknownPkg REQUIRED)\n",
+             "find_program(X)\n",
+             "find_program(X nonexistent_valiant_tool_xyz REQUIRED)\n",
+             "configure_file(a)\n",
+             "configure_file(tpl.in out.txt BADOPT)\n",
+             "configure_file(no_such_tpl.in out.txt)\n",
+             "execute_process()\n",
+             "execute_process(BOGUS)\n",
+             "execute_process(COMMAND /bin/sh -c \"exit 3\")\n",
+         }) {
+        valiant::parser::Parser parser(bad, "CMakeLists.txt");
+        EXPECT_THROW(builder.build(parser.parse()), std::runtime_error) << bad;
+    }
+}
+
+TEST(Phase2Model, RejectsInvalidCustomRulesAndTestSpecs)
+{
+    TempProjectDir dir("custom_faults");
+    dir.touch("a.cpp");
+    valiant::model::ProjectModelBuilder builder(dir.path());
+
+    for (const std::string bad : {
+             "add_custom_command(OUTPUT a.out)\n",
+             "add_custom_command(COMMAND echo hi)\n",
+             "add_custom_command(BOGUS)\n",
+             "add_custom_command(OUTPUT x COMMAND echo 1)\nadd_custom_command(OUTPUT x COMMAND echo 2)\n",
+             "add_custom_target()\n",
+             "add_custom_target(t BOGUS)\n",
+             "add_executable(dup a.cpp)\nadd_custom_target(dup COMMAND echo hi)\n",
+             "add_test(NAME t1)\n",
+             "add_test(BOGUS)\n",
+             "add_test(NAME t1 COMMAND echo 1)\nadd_test(NAME t1 COMMAND echo 2)\n",
+         }) {
+        valiant::parser::Parser parser(bad, "CMakeLists.txt");
+        EXPECT_THROW(builder.build(parser.parse()), std::runtime_error) << bad;
+    }
+}
+
+TEST(Phase2Model, RejectsInvalidListFileAndCompileOptionInputs)
+{
+    TempProjectDir dir("misc_faults");
+    dir.touch("a.cpp");
+    valiant::model::ProjectModelBuilder builder(dir.path());
+
+    for (const std::string bad : {
+             "set()\n",
+             "list(APPEND)\n",
+             "list(SORT X)\n",
+             "get_filename_component(X a.cpp)\n",
+             "get_filename_component(X a.cpp BADMODE)\n",
+             "cmake_parse_arguments(P a b)\n",
+             "file()\n",
+             "file(REMOVE x)\n",
+             "target_compile_options()\n",
+             "target_compile_options(missing PRIVATE -O2)\n",
+             "add_executable(app a.cpp)\ntarget_link_libraries(app PRIVATE Unknown::Target)\n",
+         }) {
+        valiant::parser::Parser parser(bad, "CMakeLists.txt");
+        EXPECT_THROW(builder.build(parser.parse()), std::runtime_error) << bad;
     }
 }
 

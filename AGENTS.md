@@ -15,7 +15,7 @@ This guide defines the mandatory rules for agents and contributors working in Va
 
 ## Requirement Ownership Map
 
-All 17 requirements map one-to-one to verification conditions `VC-1` through `VC-17`. All 17 traces carry `verified` status with header modules, `Z3` proofs, `TLA+` checks, and host tests on disk.
+All 24 requirements map one-to-one to verification conditions `VC-1` through `VC-24`. All 24 traces carry `verified` status with header modules, `Z3` proofs, `TLA+` checks, and host tests on disk.
 
 | Requirement | Condition | Phase | Owning Component | `Z3` Proof | Runtime Test |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -36,6 +36,13 @@ All 17 requirements map one-to-one to verification conditions `VC-1` through `VC
 | `REQ-VL-015` | `VC-15` | Phase 3 | `include/valiant/codegen/makefile_generator.hpp` | `verification/smt/REQ-VL-015.py` | `tests/host/test_phase3_makefile.cpp` |
 | `REQ-VL-016` | `VC-16` | Phase 3 | `include/valiant/codegen/makefile_generator.hpp` | `verification/smt/REQ-VL-016.py` | `tests/host/test_phase3_makefile.cpp` |
 | `REQ-VL-017` | `VC-17` | Phase 3 | `include/valiant/codegen/makefile_generator.hpp` | `verification/smt/REQ-VL-017.py` | `tests/host/test_phase3_makefile.cpp` |
+| `REQ-VL-018` | `VC-18` | Phase 2 | `include/valiant/model/script_evaluator.hpp` | `verification/smt/REQ-VL-018.py` | `tests/host/test_phase2_model.cpp` |
+| `REQ-VL-019` | `VC-19` | Phase 2 | `include/valiant/model/script_evaluator.hpp`, `include/valiant/model/project_model.hpp` | `verification/smt/REQ-VL-019.py` | `tests/host/test_phase2_model.cpp` |
+| `REQ-VL-020` | `VC-20` | Phase 2 | `include/valiant/model/host_discovery.hpp` | `verification/smt/REQ-VL-020.py` | `tests/host/test_phase2_model.cpp` |
+| `REQ-VL-021` | `VC-21` | Phase 2 | `include/valiant/model/project_model.hpp` | `verification/smt/REQ-VL-021.py` | `tests/host/test_phase2_model.cpp` |
+| `REQ-VL-022` | `VC-22` | Phase 3 | `include/valiant/codegen/makefile_generator.hpp` | `verification/smt/REQ-VL-022.py` | `tests/host/test_phase3_makefile.cpp` |
+| `REQ-VL-023` | `VC-23` | Phase 3 | `include/valiant/codegen/makefile_generator.hpp` | `verification/smt/REQ-VL-023.py` | `tests/host/test_phase3_makefile.cpp` |
+| `REQ-VL-024` | `VC-24` | Phase 2 | `include/valiant/model/project_model.hpp` | `verification/smt/REQ-VL-024.py` | `tests/host/test_phase2_model.cpp` |
 
 ## Mandatory Verification Commands
 

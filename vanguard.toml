@@ -184,16 +184,24 @@ id = "unit_phase2_model"
 category = "unit"
 driver = "command"
 cmd = ["{build_dir}/test_phase2_model"]
-stdout_regex = "8 tests"
-tests_run = 8
+stdout_regex = "18 tests"
+tests_run = 18
+
+[[testing.gates]]
+id = "performance_cli"
+category = "performance"
+driver = "command"
+cmd = ["{build_dir}/valiant", "-S", "{source_root}", "-B", "{build_dir}/perf_check"]
+max_wall_s = 2.0
+max_rss_kb = 250000
 
 [[testing.gates]]
 id = "unit_phase3_makefile"
 category = "unit"
 driver = "command"
 cmd = ["{build_dir}/test_phase3_makefile"]
-stdout_regex = "6 tests"
-tests_run = 6
+stdout_regex = "9 tests"
+tests_run = 9
 
 [[testing.gates]]
 id = "smoke_cli"
@@ -207,22 +215,14 @@ id = "integration_pipeline"
 category = "integration"
 driver = "command"
 cmd = ["{build_dir}/test_phase3_makefile", "--gtest_filter=*Builds*"]
-stdout_regex = "3 tests"
-tests_run = 3
+stdout_regex = "6 tests"
+tests_run = 6
 
 [[testing.gates]]
 id = "system_bootstrap"
 category = "system"
 driver = "command"
 cmd = ["{build_dir}/valiant", "-S", "{source_root}", "-B", "{build_dir}/sys_check"]
-
-[[testing.gates]]
-id = "performance_cli"
-category = "performance"
-driver = "command"
-cmd = ["{build_dir}/valiant", "-S", "{source_root}", "-B", "{build_dir}/perf_check"]
-max_wall_s = 2.0
-max_rss_kb = 250000
 
 [[testing.gates]]
 id = "coverage_cpp"
@@ -245,8 +245,8 @@ id = "resilience_faults"
 category = "resilience"
 driver = "command"
 cmd = ["{build_dir}/test_phase2_model", "--gtest_filter=*Rejects*"]
-stdout_regex = "6 tests"
-tests_run = 6
+stdout_regex = "11 tests"
+tests_run = 11
 
 [[testing.gates]]
 id = "usability_cli"

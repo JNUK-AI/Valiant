@@ -17,7 +17,8 @@ namespace {
 /// @param os Target output stream.
 void print_usage(std::ostream& os)
 {
-    os << "Usage: valiant -S <source_dir> -B <build_dir>\n";
+    os << "Usage: valiant -S <source_dir> -B <build_dir>\n"
+       << "       valiant -E <command> [args...]\n";
 }
 
 /// @brief Read an entire text file into a string.
@@ -49,6 +50,84 @@ void write_text_file(const std::filesystem::path& path, const std::string& conte
     }
 }
 
+/// @brief Execute built-in `valiant -E` utility commands.
+/// @param argc Argument count.
+/// @param argv Argument vector.
+/// @param start Index of the `-E` subcommand token.
+/// @return Process exit code (`0` on success, `1` on failure).
+int run_command_mode(int argc, char* argv[], int start)
+{
+    if (start >= argc) {
+        std::cerr << "valiant error: -E requires a command name\n";
+        return 1;
+    }
+    const std::string_view sub(argv[start]);
+    if (sub == "remove") {
+        bool force = false;
+        int idx = start + 1;
+        if (idx < argc && std::string_view(argv[idx]) == "-f") {
+            force = true;
+            ++idx;
+        }
+        if (idx >= argc) {
+            std::cerr << "valiant error: -E remove requires at least one file\n";
+            return 1;
+        }
+        for (; idx < argc; ++idx) {
+            std::error_code ec;
+            const bool removed = std::filesystem::remove(argv[idx], ec);
+            if (ec) {
+                std::cerr << "valiant error: failed to remove '" << argv[idx] << "': " << ec.message() << "\n";
+                return 1;
+            }
+            if (!removed && !force) {
+                std::cerr << "valiant error: file not found: '" << argv[idx] << "'\n";
+                return 1;
+            }
+        }
+        return 0;
+    }
+    if (sub == "make_directory") {
+        if (start + 1 >= argc) {
+            std::cerr << "valiant error: -E make_directory requires at least one directory\n";
+            return 1;
+        }
+        for (int idx = start + 1; idx < argc; ++idx) {
+            std::error_code ec;
+            std::filesystem::create_directories(argv[idx], ec);
+            if (ec) {
+                std::cerr << "valiant error: failed to create directory '" << argv[idx] << "': " << ec.message() << "\n";
+                return 1;
+            }
+        }
+        return 0;
+    }
+    std::cerr << "valiant error: unsupported -E command '" << sub << "'\n";
+    return 1;
+}
+
+/// @brief Resolve the absolute path to the running `valiant` executable.
+/// @param argv0 Invocation path string.
+/// @return Resolved executable path string.
+std::string resolve_self_command(const char* argv0)
+{
+    std::error_code ec;
+    const std::filesystem::path proc_exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+    if (!ec && !proc_exe.empty()) {
+        return proc_exe.generic_string();
+    }
+    if (argv0 != nullptr) {
+        const std::filesystem::path p(argv0);
+        if (p.has_parent_path()) {
+            const std::filesystem::path resolved = std::filesystem::weakly_canonical(p, ec);
+            if (!ec) {
+                return resolved.generic_string();
+            }
+        }
+    }
+    return "valiant";
+}
+
 } // namespace
 
 /// @brief Execute the `Valiant` `CLI` pipeline from `CMakeLists.txt` to `Makefile`.
@@ -58,6 +137,10 @@ void write_text_file(const std::filesystem::path& path, const std::string& conte
 int main(int argc, char* argv[])
 {
     try {
+        if (argc >= 2 && std::string_view(argv[1]) == "-E") {
+            return run_command_mode(argc, argv, 2);
+        }
+
         std::filesystem::path source_dir = ".";
         std::filesystem::path build_dir = ".";
 
@@ -84,7 +167,8 @@ int main(int argc, char* argv[])
         valiant::parser::Parser parser(source_text, cmake_lists.string());
         const valiant::ast::File ast_file = parser.parse();
 
-        valiant::model::ProjectModelBuilder builder(source_dir);
+        const std::string self_cmd = resolve_self_command(argc > 0 ? argv[0] : nullptr);
+        valiant::model::ProjectModelBuilder builder(source_dir, { }, build_dir, self_cmd);
         const valiant::model::Project project = builder.build(ast_file);
 
         valiant::codegen::MakefileGenerator generator;

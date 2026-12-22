@@ -22,11 +22,11 @@ package ValiantAbiSpec {
     }
 
     part def ValiantConstantsAbiSpec {
-        doc /* Compile-time constants for initial source locations and v1 limits. */
+        doc /* Compile-time constants for initial source locations and supported limits. */
         attribute kInitialLine : ScalarValues::Integer = 1;
         attribute kInitialColumn : ScalarValues::Integer = 1;
         attribute kInitialOffset : ScalarValues::Integer = 0;
-        attribute kSupportedCommandCount : ScalarValues::Integer = 6;
+        attribute kSupportedCommandCount : ScalarValues::Integer = 24;
         attribute kSupportedSourceExtCount : ScalarValues::Integer = 4;
     }
 

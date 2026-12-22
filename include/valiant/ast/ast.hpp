@@ -21,9 +21,9 @@ inline constexpr size_t kInitialColumn = 1;
 /// @satisfies REQ-VL-002
 inline constexpr size_t kInitialOffset = 0;
 
-/// @brief Number of `CMake` commands supported in `Valiant` v1.
+/// @brief Number of `CMake` commands supported in `Valiant`.
 /// @satisfies REQ-VL-002
-inline constexpr size_t kSupportedCommandCount = 6;
+inline constexpr size_t kSupportedCommandCount = 24;
 
 /// @brief Number of source file extensions supported by `MakefileGenerator`.
 /// @satisfies REQ-VL-002

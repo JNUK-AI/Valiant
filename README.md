@@ -34,9 +34,10 @@ make -C path/to/build
 
 - `-S <source_dir>`: Directory containing `CMakeLists.txt` (defaults to `.`).
 - `-B <build_dir>`: Output directory for `Makefile` and `build/` artefacts (defaults to `.`).
+- `-E <command> [args...]`: Run built-in `remove [-f]` or `make_directory` utility commands.
 - `-h`, `--help`: Print usage instructions and exit.
 
-## Supported `CMake` Subset (`v1`)
+## Supported `CMake` Subset
 
 | Command | Purpose |
 | :--- | :--- |
@@ -44,10 +45,17 @@ make -C path/to/build
 | `project(name [VERSION v] [LANGUAGES ...])` | Set project name, version, and `C`/`CXX`/`ASM`/`NONE` languages. |
 | `add_executable(name sources...)` | Define an executable target. |
 | `add_library(name [STATIC\|SHARED] sources...)` | Define a static or shared library target. |
-| `target_link_libraries(target PUBLIC\|PRIVATE libs...)` | Add internal target or external library links. |
+| `target_link_libraries(target PUBLIC\|PRIVATE libs...)` | Add internal, imported, or external library links. |
 | `target_include_directories(target PUBLIC\|PRIVATE dirs...)` | Add private or public include directories. |
+| `target_compile_options(target PUBLIC\|PRIVATE flags...)` | Add private or public compiler flags. |
+| `set`, `list`, `get_filename_component` | Manage lexical variables, lists, and path components. |
+| `function`, `foreach`, `if`, `cmake_parse_arguments`, `include` | Execute bounded functions, loops, branches, and scripts. |
+| `add_custom_command`, `add_custom_target` | Model and emit quoted custom build rules. |
+| `find_package`, `find_program` | Resolve `GTest`, `Python3`, and host executables fail-closed. |
+| `configure_file`, `execute_process`, `file(MAKE_DIRECTORY)` | Configure templates, run subprocesses, and create directories. |
+| `enable_testing`, `add_test` | Emit a sequential phony `test` rule. |
 
-Valiant compiles `.c`, `.cpp`, `.s`, and `.S` source files and supports quoted, unquoted, and bracket arguments. Out of scope for `v1`: `.cmake` scripts, control-flow commands, generator expressions, `find_package`, `FetchContent`, `install`/`export`, non-Make generators, and cross-compilation.
+Valiant compiles `.c`, `.cpp`, `.s`, and `.S` source files and supports quoted, unquoted, and bracket arguments. Out of scope: generator expressions, `FetchContent`, `install`/`export`, non-Make generators, and cross-compilation.
 
 ## Testing and Verification
 

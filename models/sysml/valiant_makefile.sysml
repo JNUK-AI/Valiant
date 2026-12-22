@@ -23,6 +23,9 @@ package ValiantMakefileModel {
         enum AllRule;
         enum CleanRule;
         enum PhonyDeclaration;
+        enum CustomCommandRule;
+        enum CustomTargetRule;
+        enum TestRule;
     }
 
     item def MakeVariableBinding {
@@ -99,13 +102,31 @@ package ValiantMakefileModel {
         sourceExtensionSupported implies (matchedCompileRuleCount >= 1)
     }
 
+    constraint def CustomRuleEmissionConstraint {
+        doc /* VC-22: Every custom command output and custom target emits a quoted POSIX.1-2024 rule. */
+        in attribute customRuleCount : ScalarValues::Natural;
+        in attribute emittedRuleCount : ScalarValues::Natural;
+        in attribute argsQuotedSafely : ScalarValues::Boolean;
+        (customRuleCount == emittedRuleCount) and argsQuotedSafely
+    }
+
+    constraint def TestTargetEmissionConstraint {
+        doc /* VC-23: Enabled testing with registered tests emits a phony sequential test rule. */
+        in attribute testingEnabled : ScalarValues::Boolean;
+        in attribute registeredTestCount : ScalarValues::Natural;
+        in attribute testRuleEmitted : ScalarValues::Boolean;
+        (testingEnabled and registeredTestCount > 0) implies testRuleEmitted
+    }
+
     part def Phase3MakefileContract {
-        doc /* Verification contract grouping all five Phase 3 Makefile constraints. */
+        doc /* Verification contract grouping all seven Phase 3 Makefile constraints. */
         constraint vc13DryRunValid : MakefileDryRunValidityConstraint;
         constraint vc14BuildEquivalence : BuildEquivalenceConstraint;
         constraint vc15DependencyOrder : DependencyEmissionOrderConstraint;
         constraint vc16RelativePaths : RelativePathResolutionConstraint;
         constraint vc17CompileCoverage : CompileRuleCoverageConstraint;
+        constraint vc22CustomRules : CustomRuleEmissionConstraint;
+        constraint vc23TestTarget : TestTargetEmissionConstraint;
     }
 
     port def MakefileOutputPort {
@@ -148,6 +169,19 @@ package ValiantMakefileModel {
         out item lifecycleRule : MakeRule;
     }
 
+    action def EmitCustomRulesAction {
+        doc /* Emits POSIX.1-2024 rules for custom commands and custom targets. */
+        in item customCmd : CustomCommand;
+        in item customTarget : CustomTarget;
+        out item customRule : MakeRule;
+    }
+
+    action def EmitTestRuleAction {
+        doc /* Emits a sequential phony test rule for registered tests. */
+        in item testSpec : TestSpec;
+        out item testRule : MakeRule;
+    }
+
     part def MakefileGenerator {
         doc /* Phase 3 POSIX.1-2024 Makefile generator component. */
         port modelIn : ~ProjectModelOutputPort;
@@ -159,6 +193,8 @@ package ValiantMakefileModel {
         action emitTargetVars : EmitTargetVariablesAction;
         action emitTargetRules : EmitTargetBuildRulesAction;
         action emitCompileRules : EmitObjectCompileRulesAction;
+        action emitCustomRules : EmitCustomRulesAction;
+        action emitTestRule : EmitTestRuleAction;
         action emitLifecycleRules : EmitLifecycleRulesAction;
 
         part contract : Phase3MakefileContract;

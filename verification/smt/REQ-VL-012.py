@@ -8,11 +8,11 @@ dispatched = z3.Bool("dispatched")
 rejected = z3.Bool("rejected")
 
 domain = z3.And(
-    num_supported == 6,
+    num_supported == 24,
     cmd_id >= 0,
     dispatched == (cmd_id < num_supported),
     rejected == z3.Not(dispatched),
 )
 claim = z3.Xor(dispatched, rejected)
 witness = z3.And(cmd_id == 0, dispatched)
-mutant = z3.And(cmd_id == 6, rejected)
+mutant = z3.And(cmd_id == 24, rejected)

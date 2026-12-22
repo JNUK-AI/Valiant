@@ -30,7 +30,7 @@ Cite every external standard, manual, or specification used for Valiant behaviou
 Core Valiant specifications include the `CMake Language Manual`, `CMake Command Reference`, `CMake Buildsystem Manual`, `POSIX.1-2024`, and `OMG` `SysML` v2.
 
 - State which rules Valiant enforces directly.
-- State which features remain outside v1 scope.
+- State which features remain outside supported scope.
 - Record trusted boundary assumptions in `verification/TCB.md`.
 - Update citations in the same commit as behaviour changes.
 

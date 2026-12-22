@@ -9,13 +9,13 @@ package ValiantSystemArchitecture {
         doc /* Allowed C++23 header dependency edges across Valiant modules. */
         attribute astDeps : String = "";
         attribute parserDeps : String = "ast";
-        attribute modelDeps : String = "ast";
+        attribute modelDeps : String = "ast,parser";
         attribute codegenDeps : String = "ast,model";
         attribute cliDeps : String = "ast,parser,model,codegen";
     }
 
     part def CliFrontend {
-        doc /* Thin CLI wrapper invoking Phase 1, Phase 2, and Phase 3 components. */
+        doc /* Thin CLI wrapper invoking pipeline phases and -E utility commands. */
         port textOut : ~CmakeTextInputPort;
         port makefileIn : ~MakefileOutputPort;
         port diagIn : ~DiagnosticOutputPort;
@@ -67,4 +67,12 @@ package ValiantSystemArchitecture {
     assert satisfy requirement VC15_DependencyOrdering by valiantSystem.makefileGenerator;
     assert satisfy requirement VC16_PathCorrectness by valiantSystem.makefileGenerator;
     assert satisfy requirement VC17_CompileRuleCompleteness by valiantSystem.makefileGenerator;
+
+    assert satisfy requirement VC18_VariableAndListEvaluation by valiantSystem.modelBuilder;
+    assert satisfy requirement VC19_ControlFlowAndIncludes by valiantSystem.modelBuilder;
+    assert satisfy requirement VC20_HostDiscoveryAndConfig by valiantSystem.modelBuilder;
+    assert satisfy requirement VC21_CustomBuildRulesModel by valiantSystem.modelBuilder;
+    assert satisfy requirement VC22_CustomRuleEmission by valiantSystem.makefileGenerator;
+    assert satisfy requirement VC23_TestTargetEmission by valiantSystem.makefileGenerator;
+    assert satisfy requirement VC24_TargetOptionsAndTestsModel by valiantSystem.modelBuilder;
 }

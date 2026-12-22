@@ -313,4 +313,138 @@ TEST(Phase3Makefile, BuildsAssemblyAndCWithMake)
     EXPECT_FALSE(std::filesystem::exists(ws.path() / "app"));
 }
 
+TEST(Phase3Makefile, BuildsCustomRulesCompileOptionsAndCleanTargets)
+{
+    TempBuildWorkspace ws("custom_rules");
+    ws.write_file("src/main.cpp",
+        "#ifndef CUSTOM_VAL\n"
+        "#error missing CUSTOM_VAL\n"
+        "#endif\n"
+        "int main() { return CUSTOM_VAL == 42 ? 0 : 1; }\n");
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
+                              "project(CustomBuild LANGUAGES CXX)\n"
+                              "set(CMAKE_CXX_STANDARD 20)\n"
+                              "set(CMAKE_CXX_EXTENSIONS OFF)\n"
+                              "add_executable(app src/main.cpp)\n"
+                              "target_compile_options(app PRIVATE -DCUSTOM_VAL=42 -Wall)\n"
+                              "add_custom_command(\n"
+                              "    OUTPUT \"${CMAKE_CURRENT_BINARY_DIR}/gen/hello.txt\"\n"
+                              "    COMMAND ${CMAKE_COMMAND} -E remove -f \"${CMAKE_CURRENT_BINARY_DIR}/gen/hello.txt\"\n"
+                              "    COMMAND sh -c \"echo 'hello world' > gen/hello.txt\"\n"
+                              "    WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}\"\n"
+                              "    COMMENT \"Generating hello.txt with spaces\"\n"
+                              "    VERBATIM\n"
+                              ")\n"
+                              "add_custom_target(gen_all ALL\n"
+                              "    DEPENDS \"${CMAKE_CURRENT_BINARY_DIR}/gen/hello.txt\"\n"
+                              ")\n"
+                              "add_custom_target(side_note\n"
+                              "    COMMAND printf '%s\\\\n' \"it's ok $PATH\"\n"
+                              "    COMMENT \"Printing quoted note\"\n"
+                              "    VERBATIM\n"
+                              ")\n";
+
+    const std::filesystem::path self_candidate = std::filesystem::exists("build/valiant")
+        ? std::filesystem::path("build/valiant")
+        : std::filesystem::path("valiant");
+    const std::string self_cmd = std::filesystem::exists(self_candidate)
+        ? std::filesystem::weakly_canonical(self_candidate).generic_string()
+        : "valiant";
+    valiant::parser::Parser parser(cmake, "CMakeLists.txt");
+    valiant::model::ProjectModelBuilder builder(ws.path(), { }, ws.path(), self_cmd);
+    const valiant::model::Project project = builder.build(parser.parse());
+
+    valiant::codegen::MakefileGenerator gen;
+    const std::string makefile = gen.generate(project, ws.path(), ws.path());
+    ws.write_file("Makefile", makefile);
+
+    EXPECT_NE(makefile.find("-std=c++20"), std::string::npos);
+    EXPECT_NE(makefile.find("app_COMPILE_OPTIONS :::= -DCUSTOM_VAL=42 -Wall"), std::string::npos);
+    EXPECT_NE(makefile.find(".PHONY: all clean gen_all side_note"), std::string::npos);
+    EXPECT_NE(makefile.find("'it'\\''s ok $$PATH'"), std::string::npos);
+
+    const std::string dry_cmd = "make -C \"" + ws.path().string() + "\" -n >/dev/null";
+    EXPECT_EQ(std::system(dry_cmd.c_str()), 0);
+
+    const std::string build_cmd = "CCACHE_DISABLE=1 make -C \"" + ws.path().string() + "\" >/dev/null";
+    EXPECT_EQ(std::system(build_cmd.c_str()), 0);
+    EXPECT_TRUE(std::filesystem::exists(ws.path() / "gen/hello.txt"));
+    EXPECT_EQ(std::system(("\"" + (ws.path() / "app").string() + "\"").c_str()), 0);
+
+    const std::string clean_cmd = "make -C \"" + ws.path().string() + "\" clean >/dev/null";
+    EXPECT_EQ(std::system(clean_cmd.c_str()), 0);
+    EXPECT_FALSE(std::filesystem::exists(ws.path() / "gen/hello.txt"));
+}
+
+TEST(Phase3Makefile, BuildsAndRunsSequentialTestTarget)
+{
+    TempBuildWorkspace ws("test_target");
+    ws.write_file("src/ok.cpp", "int main() { return 0; }\n");
+    ws.write_file("src/fail.cpp", "int main() { return 1; }\n");
+
+    const std::string cmake_pass = "cmake_minimum_required(VERSION 3.25)\n"
+                                   "project(TestPass LANGUAGES CXX)\n"
+                                   "add_executable(ok_bin src/ok.cpp)\n"
+                                   "enable_testing()\n"
+                                   "add_test(NAME exe_ok COMMAND ok_bin)\n"
+                                   "add_test(NAME sh_ok COMMAND sh -c \"exit 0\")\n";
+
+    valiant::model::ProjectModelBuilder builder(ws.path());
+    valiant::codegen::MakefileGenerator gen;
+    const std::string mk_pass = gen.generate(
+        builder.build(valiant::parser::Parser(cmake_pass, "CMakeLists.txt").parse()),
+        ws.path(), ws.path());
+    ws.write_file("Makefile", mk_pass);
+
+    EXPECT_NE(mk_pass.find("test:\n"), std::string::npos);
+    EXPECT_NE(mk_pass.find("./ok_bin"), std::string::npos);
+    EXPECT_NE(mk_pass.find(".PHONY: all clean test"), std::string::npos);
+    EXPECT_EQ(std::system(("CCACHE_DISABLE=1 make -C \"" + ws.path().string() + "\" >/dev/null").c_str()), 0);
+    EXPECT_EQ(std::system(("make -C \"" + ws.path().string() + "\" test >/dev/null").c_str()), 0);
+
+    const std::string cmake_fail = "cmake_minimum_required(VERSION 3.25)\n"
+                                   "project(TestFail LANGUAGES CXX)\n"
+                                   "add_executable(fail_bin src/fail.cpp)\n"
+                                   "enable_testing()\n"
+                                   "add_test(NAME exe_fail COMMAND fail_bin)\n";
+    ws.write_file("Makefile", gen.generate(builder.build(valiant::parser::Parser(cmake_fail, "CMakeLists.txt").parse()), ws.path(), ws.path()));
+    EXPECT_EQ(std::system(("CCACHE_DISABLE=1 make -C \"" + ws.path().string() + "\" >/dev/null").c_str()), 0);
+    EXPECT_NE(std::system(("make -C \"" + ws.path().string() + "\" test >/dev/null 2>&1").c_str()), 0);
+}
+
+TEST(Phase3Makefile, BuildsVictoriOsStyleScriptedProjectWithGTest)
+{
+    TempBuildWorkspace ws("scripted_gtest");
+    ws.write_file("tpl.in", "#define MAGIC_VAL @MAGIC@\n");
+    ws.write_file("src/test_main.cpp",
+        "#include <gtest/gtest.h>\n"
+        "#include \"magic.h\"\n"
+        "TEST(Scripted, MagicIs42) { EXPECT_EQ(MAGIC_VAL, 42); }\n");
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
+                              "project(ScriptedGTest LANGUAGES CXX)\n"
+                              "set(CMAKE_CXX_STANDARD 23)\n"
+                              "set(CMAKE_CXX_EXTENSIONS OFF)\n"
+                              "find_package(GTest REQUIRED)\n"
+                              "set(MAGIC 42)\n"
+                              "configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/tpl.in\" \"${CMAKE_CURRENT_BINARY_DIR}/inc/magic.h\" @ONLY)\n"
+                              "add_executable(unit_runner src/test_main.cpp)\n"
+                              "target_include_directories(unit_runner PRIVATE \"${CMAKE_CURRENT_BINARY_DIR}/inc\")\n"
+                              "target_compile_options(unit_runner PRIVATE -Wall -Wextra -Werror)\n"
+                              "target_link_libraries(unit_runner PRIVATE GTest::gtest_main)\n"
+                              "enable_testing()\n"
+                              "add_test(NAME unit_runner_test COMMAND unit_runner)\n";
+
+    const std::filesystem::path bld = ws.path() / "bld";
+    std::filesystem::create_directories(bld);
+    valiant::model::ProjectModelBuilder builder(ws.path(), { }, bld, "valiant");
+    valiant::codegen::MakefileGenerator gen;
+    ws.write_file("bld/Makefile", gen.generate(builder.build(valiant::parser::Parser(cmake, "CMakeLists.txt").parse()), ws.path(), bld));
+
+    EXPECT_EQ(std::system(("make -C \"" + bld.string() + "\" -n >/dev/null").c_str()), 0);
+    EXPECT_EQ(std::system(("CCACHE_DISABLE=1 make -C \"" + bld.string() + "\" >/dev/null").c_str()), 0);
+    EXPECT_EQ(std::system(("make -C \"" + bld.string() + "\" test >/dev/null").c_str()), 0);
+}
+
 } // namespace

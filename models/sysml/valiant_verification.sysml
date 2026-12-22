@@ -1,5 +1,5 @@
 package ValiantVerification {
-    doc /* Machine-readable verification traces linking REQ-VL-001 through REQ-VL-017 to artefacts. */
+    doc /* Machine-readable verification traces linking REQ-VL-001 through REQ-VL-024 to artefacts. */
     private import VanguardNormative::*;
 
     verification def VerifyVC01ParsingCompleteness {
@@ -305,6 +305,132 @@ package ValiantVerification {
             runtimeTest = "tests/host/test_phase3_makefile.cpp";
             testCategories = "unit,integration,system,coverage";
             testTargets = "unit_phase3_makefile,integration_pipeline,system_bootstrap,coverage_cpp";
+        }
+    }
+
+    verification def VerifyVC18VariableAndListEvaluation {
+        doc /* Traces lexical variable scope lookup, list operations, path components, and argument expansion. */
+        @VerificationTrace {
+            requirementId = "REQ-VL-018";
+            proofScope = "REQ-VL-018: Variable lookup resolves the innermost active lexical binding.";
+            subsystem = "ProjectModel";
+            status = "verified";
+            targetPhase = "Phase 2";
+            component = "include/valiant/model/script_evaluator.hpp";
+            smtProof = "verification/smt/REQ-VL-018.py";
+            bmcProof = "";
+            tlaModel = "verification/tla/ValiantPipeline.tla";
+            runtimeTest = "tests/host/test_phase2_model.cpp";
+            testCategories = "unit,coverage,resilience";
+            testTargets = "unit_phase2_model,coverage_cpp,resilience_faults";
+        }
+    }
+
+    verification def VerifyVC19ControlFlowAndIncludes {
+        doc /* Traces bounded nesting for include scripts and scoped function calls. */
+        @VerificationTrace {
+            requirementId = "REQ-VL-019";
+            proofScope = "REQ-VL-019: Include and function call depths stay within configured limits.";
+            subsystem = "ProjectModel";
+            status = "verified";
+            targetPhase = "Phase 2";
+            component = "include/valiant/model/script_evaluator.hpp, include/valiant/model/project_model.hpp";
+            smtProof = "verification/smt/REQ-VL-019.py";
+            bmcProof = "";
+            tlaModel = "verification/tla/ValiantPipeline.tla";
+            runtimeTest = "tests/host/test_phase2_model.cpp";
+            testCategories = "unit,coverage,resilience";
+            testTargets = "unit_phase2_model,coverage_cpp,resilience_faults";
+        }
+    }
+
+    verification def VerifyVC20HostDiscoveryAndConfig {
+        doc /* Traces fail-closed package discovery, program lookup, template configuration, and subprocess execution. */
+        @VerificationTrace {
+            requirementId = "REQ-VL-020";
+            proofScope = "REQ-VL-020: Missing required packages or programs fail immediately with diagnostics.";
+            subsystem = "ProjectModel";
+            status = "verified";
+            targetPhase = "Phase 2";
+            component = "include/valiant/model/host_discovery.hpp";
+            smtProof = "verification/smt/REQ-VL-020.py";
+            bmcProof = "";
+            tlaModel = "verification/tla/ValiantPipeline.tla";
+            runtimeTest = "tests/host/test_phase2_model.cpp";
+            testCategories = "unit,coverage,resilience";
+            testTargets = "unit_phase2_model,coverage_cpp,resilience_faults";
+        }
+    }
+
+    verification def VerifyVC21CustomBuildRulesModel {
+        doc /* Traces uniqueness of custom command outputs and custom targets in the project model. */
+        @VerificationTrace {
+            requirementId = "REQ-VL-021";
+            proofScope = "REQ-VL-021: Custom outputs and custom targets have unique names across the project.";
+            subsystem = "ProjectModel";
+            status = "verified";
+            targetPhase = "Phase 2";
+            component = "include/valiant/model/project_model.hpp";
+            smtProof = "verification/smt/REQ-VL-021.py";
+            bmcProof = "";
+            tlaModel = "verification/tla/ValiantPipeline.tla";
+            runtimeTest = "tests/host/test_phase2_model.cpp";
+            testCategories = "unit,coverage,resilience";
+            testTargets = "unit_phase2_model,coverage_cpp,resilience_faults";
+        }
+    }
+
+    verification def VerifyVC22CustomRuleEmission {
+        doc /* Traces POSIX.1-2024 emission and safe shell quoting for custom rules and target compile options. */
+        @VerificationTrace {
+            requirementId = "REQ-VL-022";
+            proofScope = "REQ-VL-022: Every custom command output and custom target emits a quoted POSIX.1-2024 rule.";
+            subsystem = "MakefileGenerator";
+            status = "verified";
+            targetPhase = "Phase 3";
+            component = "include/valiant/codegen/makefile_generator.hpp";
+            smtProof = "verification/smt/REQ-VL-022.py";
+            bmcProof = "";
+            tlaModel = "verification/tla/ValiantPipeline.tla";
+            runtimeTest = "tests/host/test_phase3_makefile.cpp";
+            testCategories = "unit,integration,system,coverage";
+            testTargets = "unit_phase3_makefile,integration_pipeline,system_bootstrap,coverage_cpp";
+        }
+    }
+
+    verification def VerifyVC23TestTargetEmission {
+        doc /* Traces emission of the phony sequential POSIX.1-2024 test target. */
+        @VerificationTrace {
+            requirementId = "REQ-VL-023";
+            proofScope = "REQ-VL-023: Enabled testing with registered tests emits a phony sequential test rule.";
+            subsystem = "MakefileGenerator";
+            status = "verified";
+            targetPhase = "Phase 3";
+            component = "include/valiant/codegen/makefile_generator.hpp";
+            smtProof = "verification/smt/REQ-VL-023.py";
+            bmcProof = "";
+            tlaModel = "verification/tla/ValiantPipeline.tla";
+            runtimeTest = "tests/host/test_phase3_makefile.cpp";
+            testCategories = "unit,integration,system,coverage";
+            testTargets = "unit_phase3_makefile,integration_pipeline,system_bootstrap,coverage_cpp";
+        }
+    }
+
+    verification def VerifyVC24TargetOptionsAndTestsModel {
+        doc /* Traces target compile options, imported library targets, language standards, and test specifications. */
+        @VerificationTrace {
+            requirementId = "REQ-VL-024";
+            proofScope = "REQ-VL-024: Test names stay unique and imported links resolve in the registry.";
+            subsystem = "ProjectModel";
+            status = "verified";
+            targetPhase = "Phase 2";
+            component = "include/valiant/model/project_model.hpp";
+            smtProof = "verification/smt/REQ-VL-024.py";
+            bmcProof = "";
+            tlaModel = "verification/tla/ValiantPipeline.tla";
+            runtimeTest = "tests/host/test_phase2_model.cpp";
+            testCategories = "unit,coverage,resilience";
+            testTargets = "unit_phase2_model,coverage_cpp,resilience_faults";
         }
     }
 }

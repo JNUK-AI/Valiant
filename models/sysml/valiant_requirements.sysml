@@ -1,5 +1,5 @@
 package ValiantRequirements {
-    doc /* Normative requirements REQ-VL-001 through REQ-VL-017 mapping to VC-1 through VC-17. */
+    doc /* Normative requirements REQ-VL-001 through REQ-VL-024 mapping to VC-1 through VC-24. */
     private import VanguardNormative::*;
 
     requirement def <'REQ-VL-001'> VC1_ParsingCompleteness {
@@ -124,7 +124,7 @@ package ValiantRequirements {
     }
 
     requirement def <'REQ-VL-012'> VC12_CommandCoverage {
-        doc /* Valiant shall interpret every supported v1 command and reject unsupported commands with source location diagnostics. */
+        doc /* Valiant shall interpret every supported command and reject unsupported commands with source location diagnostics. */
         @NormativeRef {
             'standard' = "Valiant Specification";
             volume = "4";
@@ -186,6 +186,83 @@ package ValiantRequirements {
             clause = "make Explicit Compile Rules";
             normType = "shall";
             uri = "https://pubs.opengroup.org/onlinepubs/9799919799/utilities/make.html";
+        }
+    }
+
+    requirement def <'REQ-VL-018'> VC18_VariableAndListEvaluation {
+        doc /* Valiant shall evaluate variable bindings, list operations, path components, and argument expansions deterministically across lexical scopes. */
+        @NormativeRef {
+            'standard' = "CMake Language Manual";
+            volume = "1";
+            clause = "cmake-language(7) Variables and Lists";
+            normType = "shall";
+            uri = "https://cmake.org/cmake/help/latest/manual/cmake-language.7.html";
+        }
+    }
+
+    requirement def <'REQ-VL-019'> VC19_ControlFlowAndIncludes {
+        doc /* Valiant shall execute conditional branches, list loops, scoped functions, and included scripts within bounded nesting depth. */
+        @NormativeRef {
+            'standard' = "CMake Command Reference";
+            volume = "1";
+            clause = "cmake-commands(7) Scripting Commands";
+            normType = "shall";
+            uri = "https://cmake.org/cmake/help/latest/manual/cmake-commands.7.html";
+        }
+    }
+
+    requirement def <'REQ-VL-020'> VC20_HostDiscoveryAndConfig {
+        doc /* Valiant shall resolve host packages, executables, template files, directory creation, and subprocess outputs fail-closed. */
+        @NormativeRef {
+            'standard' = "POSIX.1-2024";
+            volume = "System Interfaces";
+            clause = "Process Creation and Path Resolution";
+            normType = "shall";
+            uri = "https://pubs.opengroup.org/onlinepubs/9799919799/";
+        }
+    }
+
+    requirement def <'REQ-VL-021'> VC21_CustomBuildRulesModel {
+        doc /* Valiant shall model custom build commands and custom targets with unique output and target names. */
+        @NormativeRef {
+            'standard' = "CMake Command Reference";
+            volume = "1";
+            clause = "cmake-commands(7) Custom Commands";
+            normType = "shall";
+            uri = "https://cmake.org/cmake/help/latest/manual/cmake-commands.7.html";
+        }
+    }
+
+    requirement def <'REQ-VL-022'> VC22_CustomRuleEmission {
+        doc /* Valiant shall emit POSIX.1-2024 rules for custom outputs, custom targets, and target compile options with safe quoting. */
+        @NormativeRef {
+            'standard' = "POSIX.1-2024";
+            volume = "Shell and Utilities";
+            clause = "make Target Rules and Quoting";
+            normType = "shall";
+            uri = "https://pubs.opengroup.org/onlinepubs/9799919799/utilities/make.html";
+        }
+    }
+
+    requirement def <'REQ-VL-023'> VC23_TestTargetEmission {
+        doc /* Valiant shall emit a POSIX.1-2024 phony test target that executes every registered test command sequentially. */
+        @NormativeRef {
+            'standard' = "POSIX.1-2024";
+            volume = "Shell and Utilities";
+            clause = "make Special Targets";
+            normType = "shall";
+            uri = "https://pubs.opengroup.org/onlinepubs/9799919799/utilities/make.html";
+        }
+    }
+
+    requirement def <'REQ-VL-024'> VC24_TargetOptionsAndTestsModel {
+        doc /* Valiant shall record target compile options, imported library targets, language standards, and test specifications accurately. */
+        @NormativeRef {
+            'standard' = "CMake Command Reference";
+            volume = "1";
+            clause = "cmake-commands(7) Project Commands";
+            normType = "shall";
+            uri = "https://cmake.org/cmake/help/latest/manual/cmake-commands.7.html";
         }
     }
 }
