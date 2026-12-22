@@ -25,22 +25,22 @@ Keep `verification/tla/ValiantPipeline.tla` and its `.cfg` file green under `TLC
 
 ### External Sources and Normative Citations
 
-Cite every external standard, manual, or specification used for Valiant behavior or validation. Include the issuing body, title, edition, clause, and link in `@NormativeRef` and adjacent docs.
+Cite every external standard, manual, or specification used for Valiant behaviour or validation. Include the issuing body, title, edition, clause, and link in `@NormativeRef` and adjacent docs.
 
 Core Valiant specifications include the `CMake Language Manual`, `CMake Command Reference`, `CMake Buildsystem Manual`, `POSIX.1-2024`, and `OMG` `SysML` v2.
 
 - State which rules Valiant enforces directly.
 - State which features remain outside v1 scope.
 - Record trusted boundary assumptions in `verification/TCB.md`.
-- Update citations in the same commit as behavior changes.
+- Update citations in the same commit as behaviour changes.
 
 ### Prose and API Documentation
 
-Write all Markdown documents and C++23 `///` comments in `ASD-STE100` active prose.
+Write all Markdown documents, `SysML` blocks, and C++23 `///` comments in `ASD-STE100` British English with metric SI units.
 
 - Limit descriptive sentences to 25 words and numbered steps to 20 words.
 - Limit paragraphs to 6 sentences.
-- Wrap specialized acronyms and identifiers in backticks.
+- Wrap specialised acronyms and identifiers in backticks.
 - Avoid forbidden modals, passive auxiliaries, contractions, Latin abbreviations, and unapproved words.
 - Document every C++23 declaration under `include/valiant/` with Doxygen `///` comments and `@satisfies REQ-VL-XXX`.
 - Include `@brief`, `@tparam`, `@param`, and `@return` tags where applicable.

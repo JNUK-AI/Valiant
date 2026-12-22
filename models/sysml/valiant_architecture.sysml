@@ -29,7 +29,7 @@ package ValiantSystemArchitecture {
         doc /* Fail-closed execution progression of the three-phase Valiant builder pipeline. */
         state Init;
         state Phase1Parsing;
-        state Phase2Modeling;
+        state Phase2Modelling;
         state Phase3Generating;
         state Succeeded;
         state Failed;

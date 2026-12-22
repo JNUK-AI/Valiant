@@ -1,4 +1,4 @@
-"""REQ-VL-014: Built artifacts match reference CMake build flags and outputs."""
+"""REQ-VL-014: Built artefacts match reference CMake build flags and outputs."""
 
 import z3
 

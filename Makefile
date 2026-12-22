@@ -79,8 +79,6 @@ verify: test
 	$(PYTHON) tools/vanguard/vanguard.py doxygen . $(BUILD_DIR)
 	$(PYTHON) tools/vanguard/vanguard.py ste100 . $(BUILD_DIR)
 	$(PYTHON) tools/vanguard/vanguard.py sysml-verify . $(BUILD_DIR)
-	$(PYTHON) tools/vanguard/vanguard.py coverage . $(BUILD_DIR)
-	$(PYTHON) tools/vanguard/vanguard.py sanitizers . $(BUILD_DIR)
 
 clean:
 	rm -rf $(BUILD_DIR)

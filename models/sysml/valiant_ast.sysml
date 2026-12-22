@@ -156,7 +156,7 @@ package ValiantAstModel {
     }
 
     constraint def AstRoundTripConstraint {
-        doc /* VC-7: Reparsing a serialized AST produces a structurally equivalent File node. */
+        doc /* VC-7: Reparsing a serialised AST produces a structurally equivalent File node. */
         in attribute originalCommandCount : ScalarValues::Natural;
         in attribute reparsedCommandCount : ScalarValues::Natural;
         in attribute semanticallyEquivalent : ScalarValues::Boolean;
@@ -232,10 +232,10 @@ package ValiantAstModel {
         out item parsedEscape : EscapeToken;
     }
 
-    action def SerializeAstAction {
-        doc /* Serializes a File AST node back to equivalent CMake text. */
+    action def SerialiseAstAction {
+        doc /* Serialises a File AST node back to equivalent CMake text. */
         in item astFile : File;
-        out attribute serializedText : ScalarValues::String;
+        out attribute serialisedText : ScalarValues::String;
     }
 
     action def VisitAstAction {
@@ -266,7 +266,7 @@ package ValiantAstModel {
         action parseUnquoted : ParseUnquotedArgumentAction;
         action parseVarRef : ParseVariableReferenceAction;
         action parseEscape : ParseEscapeSequenceAction;
-        action serializeAst : SerializeAstAction;
+        action serialiseAst : SerialiseAstAction;
         action visitAst : VisitAstAction;
 
         part contract : Phase1AstContract;

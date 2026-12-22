@@ -81,7 +81,7 @@ struct Target {
     /// @brief Unique target name.
     /// @satisfies REQ-VL-008
     std::string name;
-    /// @brief Target artifact type.
+    /// @brief Target artefact type.
     /// @satisfies REQ-VL-008
     TargetType type = TargetType::Executable;
     /// @brief Ordered list of source file paths relative to project root.

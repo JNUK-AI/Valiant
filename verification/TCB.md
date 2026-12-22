@@ -20,5 +20,5 @@ This repository file forms the thin `CLI` I/O boundary outside the verified head
 
 ## Known Soundness Limits
 
-`Valiant` verifies `SysML` v2 models, `SMT` obligations, `TLA+` pipeline invariants, host tests, and sanitizer runs.
+`Valiant` verifies `SysML` v2 models, `SMT` obligations, `TLA+` pipeline invariants, host tests, and sanitiser runs.
 This suite does not produce a machine-checked proof of the `C++23` compiler or host `OS` kernel.

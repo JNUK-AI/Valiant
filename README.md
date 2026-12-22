@@ -4,7 +4,7 @@
 
 ## Quick Start
 
-Initialize the submodule and build Valiant with `POSIX.1-2024` `make`:
+Initialise the submodule and build Valiant with `POSIX.1-2024` `make`:
 
 ```bash
 git submodule update --init --recursive
@@ -33,7 +33,7 @@ make -C path/to/build
 ## CLI Options
 
 - `-S <source_dir>`: Directory containing `CMakeLists.txt` (defaults to `.`).
-- `-B <build_dir>`: Output directory for `Makefile` and `build/` artifacts (defaults to `.`).
+- `-B <build_dir>`: Output directory for `Makefile` and `build/` artefacts (defaults to `.`).
 - `-h`, `--help`: Print usage instructions and exit.
 
 ## Supported `CMake` Subset (`v1`)
@@ -57,7 +57,7 @@ Run the fixed-point bootstrap check and host test suite with `make test`:
 make test
 ```
 
-Run tests and all seven Vanguard verification gates with `make verify`:
+Run tests and all Vanguard verification gates (including the 11-discipline test matrix inside `sysml-verify`) with `make verify`:
 
 ```bash
 make verify
@@ -72,4 +72,4 @@ make verify
 
 ## Naming
 
-Valiant honors `HMS` Valiant (1915), a *Queen Elizabeth*-class battleship and cornerstone of the Royal Navy battle fleet. The name conveys reliable, heavy-duty construction and suits a formally verified build system.
+Valiant honours `HMS` Valiant (1915), a *Queen Elizabeth*-class battleship and cornerstone of the Royal Navy battle fleet. The name conveys reliable, heavy-duty construction and suits a formally verified build system.

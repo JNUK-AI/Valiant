@@ -4,7 +4,7 @@ EXTENDS Naturals
 Stages == {
     "Init",
     "Phase1Parsing",
-    "Phase2Modeling",
+    "Phase2Modelling",
     "Phase3Generating",
     "Succeeded",
     "Failed"
@@ -38,14 +38,14 @@ FailNow ==
 
 StepPhase1 ==
     /\ stage = "Phase1Parsing"
-    /\ \/ /\ stage' = "Phase2Modeling"
+    /\ \/ /\ stage' = "Phase2Modelling"
           /\ ast_valid' = TRUE
           /\ UNCHANGED <<model_valid, makefile_valid, failed_seen>>
        \/ /\ FailNow
           /\ UNCHANGED ast_valid
 
 StepPhase2 ==
-    /\ stage = "Phase2Modeling"
+    /\ stage = "Phase2Modelling"
     /\ \/ /\ stage' = "Phase3Generating"
           /\ model_valid' = TRUE
           /\ UNCHANGED <<ast_valid, makefile_valid, failed_seen>>

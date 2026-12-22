@@ -57,20 +57,21 @@ make verify
 
 # Run Vanguard verification gates directly
 python3 tools/vanguard/vanguard.py sysml-verify . build
+python3 tools/vanguard/vanguard.py test-matrix . build
 python3 tools/vanguard/vanguard.py dag .
 python3 tools/vanguard/vanguard.py format .
 python3 tools/vanguard/vanguard.py doxygen . build
 python3 tools/vanguard/vanguard.py ste100 . build
 python3 tools/vanguard/vanguard.py coverage . build
-python3 tools/vanguard/vanguard.py sanitizers . build
+python3 tools/vanguard/vanguard.py sanitisers . build
 ```
 
 ## Documentation and Proof Rules
 
-- **Style Compliance:** Write Markdown docs and C++ `///` comments in `ASD-STE100` active prose. Keep sentences at 25 words or fewer (20 for numbered steps).
-- **Acronym Discipline:** Wrap specialized acronyms and identifiers in backticks. Avoid forbidden modals, passive auxiliaries, contractions, and unapproved words.
+- **Style Compliance:** Write Markdown docs, `SysML` blocks, and C++ `///` comments in `ASD-STE100` British English with metric SI units. Keep sentences at 25 words or fewer (20 for numbered steps).
+- **Acronym Discipline:** Wrap specialised acronyms and identifiers in backticks. Avoid forbidden modals, passive auxiliaries, contractions, and unapproved words.
 - **Per-Requirement `SMT` Proofs:** Match each `verification/smt/REQ-VL-XXX.py` module name and docstring to its `requirementId` and `proofScope`.
-- **Three-Query Rigor:** Give every `Z3` obligation an `unsat` counterexample, a `sat` witness, and a `sat` relaxed-mutant check.
+- **Three-Query Rigour:** Give every `Z3` obligation an `unsat` counterexample, a `sat` witness, and a `sat` relaxed-mutant check.
 - **State-Space Model Check:** Keep `verification/tla/ValiantPipeline.tla` and its `.cfg` file green under `TLC`.
 - **`TCB` Accuracy:** Keep `verification/TCB.md` accurate and minimal so `strict_tcb_paths = true` passes.
 - **Commit and Source Conventions:** Follow [CONTRIBUTING.md](CONTRIBUTING.md) for external source citations, Conventional Commits, and `.githooks/commit-msg` setup.

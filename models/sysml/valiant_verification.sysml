@@ -1,5 +1,5 @@
 package ValiantVerification {
-    doc /* Machine-readable verification traces linking REQ-VL-001 through REQ-VL-017 to artifacts. */
+    doc /* Machine-readable verification traces linking REQ-VL-001 through REQ-VL-017 to artefacts. */
     private import VanguardNormative::*;
 
     verification def VerifyVC01ParsingCompleteness {
@@ -15,6 +15,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase1_parser.cpp";
+            testCategories = "unit,coverage,fuzz";
+            testTargets = "unit_phase1_parser,coverage_cpp,fuzz_and_sanitisers";
         }
     }
 
@@ -31,6 +33,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase1_parser.cpp";
+            testCategories = "unit,coverage,fuzz";
+            testTargets = "unit_phase1_parser,coverage_cpp,fuzz_and_sanitisers";
         }
     }
 
@@ -47,6 +51,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase1_parser.cpp";
+            testCategories = "unit,coverage,fuzz";
+            testTargets = "unit_phase1_parser,coverage_cpp,fuzz_and_sanitisers";
         }
     }
 
@@ -63,6 +69,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase1_parser.cpp";
+            testCategories = "unit,coverage,fuzz";
+            testTargets = "unit_phase1_parser,coverage_cpp,fuzz_and_sanitisers";
         }
     }
 
@@ -79,6 +87,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase1_parser.cpp";
+            testCategories = "unit,coverage,fuzz";
+            testTargets = "unit_phase1_parser,coverage_cpp,fuzz_and_sanitisers";
         }
     }
 
@@ -95,14 +105,16 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase1_parser.cpp";
+            testCategories = "unit,coverage,fuzz";
+            testTargets = "unit_phase1_parser,coverage_cpp,fuzz_and_sanitisers";
         }
     }
 
     verification def VerifyVC07AstRoundTrip {
-        doc /* Traces AST serialization and reparse equivalence. */
+        doc /* Traces AST serialisation and reparse equivalence. */
         @VerificationTrace {
             requirementId = "REQ-VL-007";
-            proofScope = "REQ-VL-007: Reparsing a serialized AST produces a structurally equivalent File node.";
+            proofScope = "REQ-VL-007: Reparsing a serialised AST produces a structurally equivalent File node.";
             subsystem = "Parser";
             status = "verified";
             targetPhase = "Phase 1";
@@ -111,6 +123,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase1_parser.cpp";
+            testCategories = "unit,coverage,fuzz";
+            testTargets = "unit_phase1_parser,coverage_cpp,fuzz_and_sanitisers";
         }
     }
 
@@ -127,6 +141,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase2_model.cpp";
+            testCategories = "unit,coverage,resilience";
+            testTargets = "unit_phase2_model,coverage_cpp,resilience_faults";
         }
     }
 
@@ -143,6 +159,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase2_model.cpp";
+            testCategories = "unit,coverage,resilience";
+            testTargets = "unit_phase2_model,coverage_cpp,resilience_faults";
         }
     }
 
@@ -159,6 +177,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase2_model.cpp";
+            testCategories = "unit,coverage,resilience";
+            testTargets = "unit_phase2_model,coverage_cpp,resilience_faults";
         }
     }
 
@@ -175,6 +195,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase2_model.cpp";
+            testCategories = "unit,coverage,resilience";
+            testTargets = "unit_phase2_model,coverage_cpp,resilience_faults";
         }
     }
 
@@ -191,6 +213,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase2_model.cpp";
+            testCategories = "unit,coverage,resilience";
+            testTargets = "unit_phase2_model,coverage_cpp,resilience_faults";
         }
     }
 
@@ -207,6 +231,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase3_makefile.cpp";
+            testCategories = "unit,integration,system,coverage";
+            testTargets = "unit_phase3_makefile,integration_pipeline,system_bootstrap,coverage_cpp";
         }
     }
 
@@ -214,7 +240,7 @@ package ValiantVerification {
         doc /* Traces build output equivalence between Valiant and CMake builds. */
         @VerificationTrace {
             requirementId = "REQ-VL-014";
-            proofScope = "REQ-VL-014: Built artifacts match reference CMake build flags and outputs.";
+            proofScope = "REQ-VL-014: Built artefacts match reference CMake build flags and outputs.";
             subsystem = "MakefileGenerator";
             status = "verified";
             targetPhase = "Phase 3";
@@ -223,6 +249,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase3_makefile.cpp";
+            testCategories = "unit,integration,system,coverage";
+            testTargets = "unit_phase3_makefile,integration_pipeline,system_bootstrap,coverage_cpp";
         }
     }
 
@@ -239,6 +267,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase3_makefile.cpp";
+            testCategories = "unit,integration,system,coverage";
+            testTargets = "unit_phase3_makefile,integration_pipeline,system_bootstrap,coverage_cpp";
         }
     }
 
@@ -255,6 +285,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase3_makefile.cpp";
+            testCategories = "unit,integration,system,coverage";
+            testTargets = "unit_phase3_makefile,integration_pipeline,system_bootstrap,coverage_cpp";
         }
     }
 
@@ -271,6 +303,8 @@ package ValiantVerification {
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase3_makefile.cpp";
+            testCategories = "unit,integration,system,coverage";
+            testTargets = "unit_phase3_makefile,integration_pipeline,system_bootstrap,coverage_cpp";
         }
     }
 }

@@ -69,7 +69,7 @@ package ValiantRequirements {
     }
 
     requirement def <'REQ-VL-007'> VC7_AstRoundTrip {
-        doc /* Valiant shall serialize every AST back into CMake text that reparses to an equivalent AST. */
+        doc /* Valiant shall serialise every AST back into CMake text that reparses to an equivalent AST. */
         @NormativeRef {
             'standard' = "CMake Language Manual";
             volume = "1";

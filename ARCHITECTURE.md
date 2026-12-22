@@ -12,7 +12,7 @@ Valiant is a model-driven, formally verified C++23 CMake builder targeting `POSI
 
 ## Three-Phase Pipeline
 
-`ValiantBuilderSystem` executes three fail-closed phases modeled by `EndToEndPipelineState` (`Init` to `Succeeded` or `Failed`):
+`ValiantBuilderSystem` executes three fail-closed phases modelled by `EndToEndPipelineState` (`Init` to `Succeeded` or `Failed`):
 
 ```text
 CMakeLists.txt (text input)
@@ -93,7 +93,7 @@ Valiant builds itself without `CMake` or `CTest` using a two-stage `POSIX.1-2024
 - **Phase 1 AST:** `SourceLocation` (`line`, `column`, `offset`, `file`), `QuotedArgument`, `UnquotedArgument` (`is_legacy`), `BracketArgument` (`bracket_count`), `Argument`, `Command` (`is_quoted_name`), and `File`.
 - **Phase 2 Model:** `TargetType`, `VisibilityScope`, `Target` (`sources`, `include_dirs`, `public_include_dirs`, `links`, `public_links`, `link_dirs`, `topo_order`, `loc`), and `Project` (`name`, `minimum_required_version`, `version`, `languages`, `targets`, `dependency_edges`, `loc`).
 - **Phase 3 Layout:** Makefiles open with `.POSIX:` and `:::=` macro bindings. Object files sit under `build/<target>/` (`build/app/src/main.o`). Source and include paths rebase relative to `build_dir`, and compile rules use `$(@D)` with `<target>_SOURCES`, `<target>_OBJECTS`, and `<target>_INCLUDES`.
-- **ABI Refinement:** `models/sysml/valiant_abi.sysml` binds `TargetTypeAbiSpec` (`Executable = 0`, `StaticLibrary = 1`, `SharedLibrary = 2`), `LinkVisibilityAbiSpec` (`Private = 0`, `Public = 1`), and `ValiantConstantsAbiSpec` (`kInitialLine = 1`, `kInitialColumn = 1`, `kInitialOffset = 0`, `kSupportedCommandCount = 6`, `kSupportedSourceExtCount = 2`).
+- **ABI Refinement:** `models/sysml/valiant_abi.sysml` binds `TargetTypeAbiSpec`, `LinkVisibilityAbiSpec`, `EnabledLanguageAbiSpec`, and `ValiantConstantsAbiSpec` (`kSupportedCommandCount = 6`, `kSupportedSourceExtCount = 4`).
 
 ## Vanguard Verification Pipeline
 
@@ -103,11 +103,12 @@ Vanguard runs these fail-closed gates against Valiant:
 INIT
   -> toolchain.lock SHA-256 and version pin check
   -> SysML v2 validation (syster 0.5.1-alpha, doc blocks, wired defs, strict hygiene)
-  -> Declarative ABI refinement check (TargetTypeAbiSpec, LinkVisibilityAbiSpec, ValiantConstantsAbiSpec)
-  -> @NormativeRef and @VerificationTrace bijection plus zero-orphan file and symbol audit
+  -> Declarative ABI refinement check (TargetTypeAbiSpec, LinkVisibilityAbiSpec, EnabledLanguageAbiSpec, ValiantConstantsAbiSpec)
+  -> @NormativeRef, @VerificationTrace bijection, requirement granularity, and zero-orphan audit
   -> 17 per-requirement Z3 SMT obligations (unsat counterexample, sat witness, sat mutant)
   -> TLA+ / TLC state-machine check (ValiantPipeline.tla)
-  -> Quality gates (format, doxygen AST coverage, ASD-STE100, gcov, ASan/UBSan/libFuzzer, module DAG)
+  -> 11-discipline test matrix with executed-test closure (unit, smoke, integration, system, coverage, fuzz, performance, security, resilience, usability, accessibility)
+  -> Quality gates (format, doxygen AST coverage, ASD-STE100, British English, SI units, module DAG)
   -> PASS (report and traceability matrix emitted)
 ```
 

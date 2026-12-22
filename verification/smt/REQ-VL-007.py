@@ -1,4 +1,4 @@
-"""REQ-VL-007: Reparsing a serialized AST produces a structurally equivalent File node."""
+"""REQ-VL-007: Reparsing a serialised AST produces a structurally equivalent File node."""
 
 import z3
 

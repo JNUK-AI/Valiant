@@ -7,13 +7,13 @@
 
 namespace valiant::ast {
 
-/// @brief Serialize `CMake` `AST` nodes back to equivalent `CMake` text.
+/// @brief Serialise `CMake` `AST` nodes back to equivalent `CMake` text.
 /// @satisfies REQ-VL-007
 class Serializer {
 public:
-    /// @brief Serialize a `QuotedArgument` node into double-quoted `CMake` text.
-    /// @param arg `QuotedArgument` node to serialize.
-    /// @return Serialized quoted argument string.
+    /// @brief Serialise a `QuotedArgument` node into double-quoted `CMake` text.
+    /// @param arg `QuotedArgument` node to serialise.
+    /// @return Serialised quoted argument string.
     /// @satisfies REQ-VL-007
     static std::string serialize(const QuotedArgument& arg)
     {
@@ -39,9 +39,9 @@ public:
         return out;
     }
 
-    /// @brief Serialize an `UnquotedArgument` node into `CMake` text.
-    /// @param arg `UnquotedArgument` node to serialize.
-    /// @return Serialized unquoted argument string.
+    /// @brief Serialise an `UnquotedArgument` node into `CMake` text.
+    /// @param arg `UnquotedArgument` node to serialise.
+    /// @return Serialised unquoted argument string.
     /// @satisfies REQ-VL-007
     static std::string serialize(const UnquotedArgument& arg)
     {
@@ -67,9 +67,9 @@ public:
         return out;
     }
 
-    /// @brief Serialize a `BracketArgument` node with matching delimiter counts.
-    /// @param arg `BracketArgument` node to serialize.
-    /// @return Serialized bracket argument string.
+    /// @brief Serialise a `BracketArgument` node with matching delimiter counts.
+    /// @param arg `BracketArgument` node to serialise.
+    /// @return Serialised bracket argument string.
     /// @satisfies REQ-VL-007
     static std::string serialize(const BracketArgument& arg)
     {
@@ -92,18 +92,18 @@ public:
         return out;
     }
 
-    /// @brief Serialize an `Argument` variant node into `CMake` text.
-    /// @param arg `Argument` node to serialize.
-    /// @return Serialized argument string.
+    /// @brief Serialise an `Argument` variant node into `CMake` text.
+    /// @param arg `Argument` node to serialise.
+    /// @return Serialised argument string.
     /// @satisfies REQ-VL-007
     static std::string serialize(const Argument& arg)
     {
         return std::visit([](const auto& inner) { return serialize(inner); }, arg.value);
     }
 
-    /// @brief Serialize a `Command` node into a `CMake` command invocation.
-    /// @param cmd `Command` node to serialize.
-    /// @return Serialized command line string.
+    /// @brief Serialise a `Command` node into a `CMake` command invocation.
+    /// @param cmd `Command` node to serialise.
+    /// @return Serialised command line string.
     /// @satisfies REQ-VL-007
     static std::string serialize(const Command& cmd)
     {
@@ -121,9 +121,9 @@ public:
         return out;
     }
 
-    /// @brief Serialize a `File` root `AST` node into `CMakeLists` text.
-    /// @param file `File` node to serialize.
-    /// @return Serialized `CMakeLists` text.
+    /// @brief Serialise a `File` root `AST` node into `CMakeLists` text.
+    /// @param file `File` node to serialise.
+    /// @return Serialised `CMakeLists` text.
     /// @satisfies REQ-VL-007
     static std::string serialize(const File& file)
     {

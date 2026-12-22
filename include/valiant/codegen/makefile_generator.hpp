@@ -64,9 +64,9 @@ public:
         return out.str();
     }
 
-    /// @brief Return the output artifact filename for a `Target`.
+    /// @brief Return the output artefact filename for a `Target`.
     /// @param target Target model descriptor.
-    /// @return Artifact filename relative to the `Makefile` directory.
+    /// @return Artefact filename relative to the `Makefile` directory.
     /// @satisfies REQ-VL-016
     static std::string artifact_name(const model::Target& target)
     {
@@ -144,7 +144,7 @@ private:
         return ext == ".s" || ext == ".S";
     }
 
-    /// @brief Sanitize a target name into a valid `Make` macro prefix.
+    /// @brief Sanitise a target name into a valid `Make` macro prefix.
     /// @param name Target identifier.
     /// @return Macro-safe prefix string.
     /// @satisfies REQ-VL-013
@@ -339,7 +339,7 @@ private:
         }
     }
 
-    /// @brief Emit the default `all` rule listing every target artifact.
+    /// @brief Emit the default `all` rule listing every target artefact.
     /// @param out Output stream.
     /// @param targets Targets sorted in topological order.
     /// @satisfies REQ-VL-013

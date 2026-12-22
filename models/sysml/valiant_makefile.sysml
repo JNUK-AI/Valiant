@@ -42,9 +42,9 @@ package ValiantMakefileModel {
     }
 
     item def MakeRule {
-        doc /* Single POSIX.1-2024 make rule with target artifact, prerequisites, and recipes. */
+        doc /* Single POSIX.1-2024 make rule with target artefact, prerequisites, and recipes. */
         attribute category : RuleCategory;
-        attribute targetArtifact : ScalarValues::String;
+        attribute targetArtefact : ScalarValues::String;
         attribute prerequisites : ScalarValues::String[0..*];
         attribute recipeLines : ScalarValues::String[0..*];
         attribute emissionOrder : ScalarValues::Natural;
@@ -72,10 +72,10 @@ package ValiantMakefileModel {
     }
 
     constraint def BuildEquivalenceConstraint {
-        doc /* VC-14: Built artifacts match reference CMake build flags and outputs. */
+        doc /* VC-14: Built artefacts match reference CMake build flags and outputs. */
         in attribute flagsMatchReference : ScalarValues::Boolean;
-        in attribute runtimeBehaviorEquivalent : ScalarValues::Boolean;
-        flagsMatchReference and runtimeBehaviorEquivalent
+        in attribute runtimeBehaviourEquivalent : ScalarValues::Boolean;
+        flagsMatchReference and runtimeBehaviourEquivalent
     }
 
     constraint def DependencyEmissionOrderConstraint {
