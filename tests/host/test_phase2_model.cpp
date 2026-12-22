@@ -154,6 +154,30 @@ TEST(Phase2Model, RejectsUnsupportedCommandAndInvalidProjectSyntax)
     EXPECT_TRUE(proj.languages.empty());
 }
 
+TEST(Phase2Model, AcceptsAsmLanguageAndRejectsUnknownLanguages)
+{
+    TempProjectDir dir("asm_lang");
+    dir.touch("src/start.S");
+    dir.touch("src/helper.s");
+    dir.touch("src/main.c");
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.20)\n"
+                              "project(AsmDemo VERSION 1.0 LANGUAGES C CXX ASM)\n"
+                              "add_executable(app src/main.c src/start.S src/helper.s)\n";
+    valiant::parser::Parser parser(cmake, "CMakeLists.txt");
+    valiant::model::ProjectModelBuilder builder(dir.path());
+    const valiant::model::Project proj = builder.build(parser.parse());
+
+    ASSERT_EQ(proj.languages.size(), 3U);
+    EXPECT_EQ(proj.languages[0], valiant::model::EnabledLanguage::C);
+    EXPECT_EQ(proj.languages[1], valiant::model::EnabledLanguage::CXX);
+    EXPECT_EQ(proj.languages[2], valiant::model::EnabledLanguage::ASM);
+
+    const std::string bad_lang = "project(Bad LANGUAGES FORTRAN)\n";
+    valiant::parser::Parser p_bad(bad_lang, "CMakeLists.txt");
+    EXPECT_THROW(builder.build(p_bad.parse()), std::runtime_error);
+}
+
 TEST(Phase2Model, PropertyBasedTopologicalRankInvariants)
 {
     for (std::size_t chain_len = 2; chain_len <= 8; ++chain_len) {

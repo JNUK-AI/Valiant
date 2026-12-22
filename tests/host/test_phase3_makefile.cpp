@@ -232,4 +232,85 @@ TEST(Phase3Makefile, OrdersDiamondStaticArchivesAndSanitizesObjectPaths)
     EXPECT_EQ(std::system(("\"" + (ws.path() / "app").string() + "\"").c_str()), 0);
 }
 
+TEST(Phase3Makefile, BuildsAssemblyAndCWithMake)
+{
+    TempBuildWorkspace ws("asm_c");
+    ws.write_file("include/asm_defs.h", "#define ASM_RET 42\n");
+
+#if defined(__x86_64__)
+    const std::string pp_asm = "#include \"asm_defs.h\"\n"
+                               ".text\n"
+                               ".globl val_pp\n"
+                               "val_pp:\n"
+                               "    movl $ASM_RET, %eax\n"
+                               "    ret\n"
+                               ".section .note.GNU-stack,\"\",@progbits\n";
+    const std::string raw_asm = ".text\n"
+                                ".globl val_raw\n"
+                                "val_raw:\n"
+                                "    movl $0, %eax\n"
+                                "    ret\n"
+                                ".section .note.GNU-stack,\"\",@progbits\n";
+#elif defined(__aarch64__)
+    const std::string pp_asm = "#include \"asm_defs.h\"\n"
+                               ".text\n"
+                               ".globl val_pp\n"
+                               "val_pp:\n"
+                               "    mov w0, #ASM_RET\n"
+                               "    ret\n"
+                               ".section .note.GNU-stack,\"\",@progbits\n";
+    const std::string raw_asm = ".text\n"
+                                ".globl val_raw\n"
+                                "val_raw:\n"
+                                "    mov w0, #0\n"
+                                "    ret\n"
+                                ".section .note.GNU-stack,\"\",@progbits\n";
+#else
+#error "Unsupported host architecture for assembly test"
+#endif
+
+    ws.write_file("src/val_pp.S", pp_asm);
+    ws.write_file("src/val_raw.s", raw_asm);
+    ws.write_file("src/main.c",
+        "extern int val_pp(void);\n"
+        "extern int val_raw(void);\n"
+        "int main(void) { return (val_pp() == 42 && val_raw() == 0) ? 0 : 1; }\n");
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.20)\n"
+                              "project(AsmDemo LANGUAGES C ASM)\n"
+                              "add_library(asmshared SHARED src/val_pp.S)\n"
+                              "target_include_directories(asmshared PUBLIC include)\n"
+                              "add_executable(app src/main.c src/val_pp.S src/val_raw.s)\n"
+                              "target_include_directories(app PRIVATE include)\n";
+
+    valiant::parser::Parser parser(cmake, "CMakeLists.txt");
+    valiant::model::ProjectModelBuilder builder(ws.path());
+    const valiant::model::Project project = builder.build(parser.parse());
+
+    valiant::codegen::MakefileGenerator gen;
+    const std::string makefile = gen.generate(project, ws.path(), ws.path());
+    ws.write_file("Makefile", makefile);
+
+    EXPECT_NE(makefile.find("AS :::= cc\n"), std::string::npos);
+    EXPECT_NE(makefile.find("ASFLAGS :::=\n"), std::string::npos);
+    EXPECT_NE(makefile.find("$(AS) $(ASFLAGS) -fPIC $(asmshared_INCLUDES) -c src/val_pp.S -o $@"), std::string::npos);
+    EXPECT_NE(makefile.find("$(AS) $(ASFLAGS) $(app_INCLUDES) -c src/val_pp.S -o $@"), std::string::npos);
+    EXPECT_NE(makefile.find("$(AS) $(ASFLAGS) $(app_INCLUDES) -c src/val_raw.s -o $@"), std::string::npos);
+    EXPECT_NE(makefile.find("\t$(CC) $(CFLAGS) -o $@ $(app_OBJECTS)\n"), std::string::npos);
+    EXPECT_EQ(makefile.find("\t$(CXX) $(CXXFLAGS) -o $@ $(app_OBJECTS)"), std::string::npos);
+
+    const std::string dry_cmd = "make -C \"" + ws.path().string() + "\" -n >/dev/null";
+    EXPECT_EQ(std::system(dry_cmd.c_str()), 0);
+
+    const std::string build_cmd = "CCACHE_DISABLE=1 make -C \"" + ws.path().string() + "\" >/dev/null";
+    EXPECT_EQ(std::system(build_cmd.c_str()), 0);
+
+    const std::string run_cmd = "\"" + (ws.path() / "app").string() + "\"";
+    EXPECT_EQ(std::system(run_cmd.c_str()), 0);
+
+    const std::string clean_cmd = "make -C \"" + ws.path().string() + "\" clean >/dev/null";
+    EXPECT_EQ(std::system(clean_cmd.c_str()), 0);
+    EXPECT_FALSE(std::filesystem::exists(ws.path() / "app"));
+}
+
 } // namespace

@@ -27,7 +27,7 @@ inline constexpr size_t kSupportedCommandCount = 6;
 
 /// @brief Number of source file extensions supported by `MakefileGenerator`.
 /// @satisfies REQ-VL-002
-inline constexpr size_t kSupportedSourceExtCount = 2;
+inline constexpr size_t kSupportedSourceExtCount = 4;
 
 /// @brief Discriminator for the three `CMake` command argument forms.
 /// @satisfies REQ-VL-003

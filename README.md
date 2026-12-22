@@ -22,7 +22,7 @@ make install DESTDIR=/tmp/stage PREFIX=/usr
 
 Remove the binary and headers with `make uninstall`.
 
-Generate a `Makefile` and build a `C` or `C++` project:
+Generate a `Makefile` and build a `C`, `C++`, or `ASM` project:
 
 ```bash
 ./build/valiant -S path/to/project -B path/to/build
@@ -41,13 +41,13 @@ make -C path/to/build
 | Command | Purpose |
 | :--- | :--- |
 | `cmake_minimum_required(VERSION x.y)` | Record the minimum required `CMake` version. |
-| `project(name [VERSION v] [LANGUAGES ...])` | Set project name, version, and `C`/`CXX`/`NONE` languages. |
+| `project(name [VERSION v] [LANGUAGES ...])` | Set project name, version, and `C`/`CXX`/`ASM`/`NONE` languages. |
 | `add_executable(name sources...)` | Define an executable target. |
 | `add_library(name [STATIC\|SHARED] sources...)` | Define a static or shared library target. |
 | `target_link_libraries(target PUBLIC\|PRIVATE libs...)` | Add internal target or external library links. |
 | `target_include_directories(target PUBLIC\|PRIVATE dirs...)` | Add private or public include directories. |
 
-Valiant compiles `.c` and `.cpp` source files and supports quoted, unquoted, and bracket arguments. Out of scope for `v1`: `.cmake` scripts, control-flow commands, generator expressions, `find_package`, `FetchContent`, `install`/`export`, non-Make generators, and cross-compilation.
+Valiant compiles `.c`, `.cpp`, `.s`, and `.S` source files and supports quoted, unquoted, and bracket arguments. Out of scope for `v1`: `.cmake` scripts, control-flow commands, generator expressions, `find_package`, `FetchContent`, `install`/`export`, non-Make generators, and cross-compilation.
 
 ## Testing and Verification
 

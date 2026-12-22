@@ -29,6 +29,7 @@ package ValiantProjectModel {
         doc /* Programming languages supported in Valiant v1. */
         enum LangC;
         enum LangCXX;
+        enum LangASM;
     }
 
     item def TargetDependencyEdge {

@@ -105,14 +105,14 @@ public:
         return (std::filesystem::path("build") / macro_prefix(target_name) / sanitized).generic_string();
     }
 
-    /// @brief Return whether a source file path has a supported `C` or `C++` extension.
+    /// @brief Return whether a source file path has a supported `C`, `C++`, or `ASM` extension.
     /// @param source_path Source file path to inspect.
-    /// @return `true` for `.c` or `.cpp` extensions.
+    /// @return `true` for `.c`, `.cpp`, `.s`, or `.S` extensions.
     /// @satisfies REQ-VL-017
     static bool is_supported_source(std::string_view source_path)
     {
         const std::string ext = std::filesystem::path(source_path).extension().string();
-        return ext == ".c" || ext == ".cpp";
+        return ext == ".c" || ext == ".cpp" || ext == ".s" || ext == ".S";
     }
 
 private:
@@ -123,6 +123,25 @@ private:
     static bool is_c_source(std::string_view source_path)
     {
         return std::filesystem::path(source_path).extension() == ".c";
+    }
+
+    /// @brief Return whether a source file path is a `C++` source.
+    /// @param source_path Source file path to inspect.
+    /// @return `true` when the extension equals `.cpp`.
+    /// @satisfies REQ-VL-017
+    static bool is_cxx_source(std::string_view source_path)
+    {
+        return std::filesystem::path(source_path).extension() == ".cpp";
+    }
+
+    /// @brief Return whether a source file path is an `ASM` source.
+    /// @param source_path Source file path to inspect.
+    /// @return `true` when the extension equals `.s` or `.S`.
+    /// @satisfies REQ-VL-017
+    static bool is_asm_source(std::string_view source_path)
+    {
+        const std::string ext = std::filesystem::path(source_path).extension().string();
+        return ext == ".s" || ext == ".S";
     }
 
     /// @brief Sanitize a target name into a valid `Make` macro prefix.
@@ -255,14 +274,14 @@ private:
     static bool target_uses_cxx(const model::Project& project, const model::Target& target)
     {
         for (const auto& src : target.sources) {
-            if (!is_c_source(src)) {
+            if (is_cxx_source(src)) {
                 return true;
             }
         }
         for (const auto& link : collect_transitive_links(project, target)) {
             if (const model::Target* dep = project.find_target(link)) {
                 for (const auto& src : dep->sources) {
-                    if (!is_c_source(src)) {
+                    if (is_cxx_source(src)) {
                         return true;
                     }
                 }
@@ -279,9 +298,11 @@ private:
         out << ".POSIX:\n\n";
         out << "CC :::= cc\n";
         out << "CXX :::= c++\n";
+        out << "AS :::= cc\n";
         out << "AR :::= ar\n";
         out << "CFLAGS :::= -std=c17 -O2 -Wall -Wextra\n";
-        out << "CXXFLAGS :::= -std=c++23 -O2 -Wall -Wextra\n\n";
+        out << "CXXFLAGS :::= -std=c++23 -O2 -Wall -Wextra\n";
+        out << "ASFLAGS :::=\n\n";
     }
 
     /// @brief Emit per-target `_SOURCES`, `_OBJECTS`, and `_INCLUDES` bindings.
@@ -416,6 +437,8 @@ private:
                 out << "\t@mkdir -p $(@D)\n";
                 if (is_c_source(src)) {
                     out << "\t$(CC) $(CFLAGS)";
+                } else if (is_asm_source(src)) {
+                    out << "\t$(AS) $(ASFLAGS)";
                 } else {
                     out << "\t$(CXX) $(CXXFLAGS)";
                 }

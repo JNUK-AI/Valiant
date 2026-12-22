@@ -7,6 +7,8 @@ package ValiantMakefileModel {
         doc /* Source file extensions covered by emitted POSIX.1-2024 object compile rules. */
         enum CExtension;
         enum CppExtension;
+        enum AsmLowerExtension;
+        enum AsmUpperExtension;
     }
 
     enum def RuleCategory {
@@ -17,6 +19,7 @@ package ValiantMakefileModel {
         enum SharedLibraryLink;
         enum ObjectCompileC;
         enum ObjectCompileCpp;
+        enum ObjectCompileAsm;
         enum AllRule;
         enum CleanRule;
         enum PhonyDeclaration;
@@ -52,9 +55,11 @@ package ValiantMakefileModel {
         item posixDirective : MakeRule;
         item ccBinding : MakeVariableBinding;
         item cxxBinding : MakeVariableBinding;
+        item asBinding : MakeVariableBinding;
         item arBinding : MakeVariableBinding;
         item cflagsBinding : MakeVariableBinding;
         item cxxflagsBinding : MakeVariableBinding;
+        item asflagsBinding : MakeVariableBinding;
         item targetGroups : TargetVariableGroup[0..*];
         item rules : MakeRule[1..*];
     }
@@ -117,7 +122,7 @@ package ValiantMakefileModel {
     }
 
     action def EmitToolchainHeaderAction {
-        doc /* Emits .POSIX: and CC, CXX, AR, CFLAGS, and CXXFLAGS macro bindings. */
+        doc /* Emits .POSIX: and CC, CXX, AS, AR, CFLAGS, CXXFLAGS, and ASFLAGS macro bindings. */
         out item headerBinding : MakeVariableBinding;
     }
 

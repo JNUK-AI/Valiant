@@ -56,6 +56,9 @@ enum class EnabledLanguage : uint8_t {
     /// @brief `C++` programming language.
     /// @satisfies REQ-VL-012
     CXX = 1,
+    /// @brief Assembly (`ASM`) language.
+    /// @satisfies REQ-VL-012
+    ASM = 2,
 };
 
 /// @brief Directed link dependency edge from a dependent target to a library target.
@@ -280,6 +283,8 @@ private:
                     explicit_langs.push_back(EnabledLanguage::C);
                 } else if (tok == "CXX") {
                     explicit_langs.push_back(EnabledLanguage::CXX);
+                } else if (tok == "ASM") {
+                    explicit_langs.push_back(EnabledLanguage::ASM);
                 } else if (tok != "NONE") {
                     throw_error(cmd.args[i].loc, "unsupported language '" + tok + "'");
                 }

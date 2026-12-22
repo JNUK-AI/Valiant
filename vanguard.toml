@@ -43,6 +43,14 @@ cpp_enum = "VisibilityScope"
 label = "VisibilityScope"
 group = "visibility_scopes"
 
+[[abi.enums]]
+sysml_file = "models/sysml/valiant_abi.sysml"
+sysml_part = "EnabledLanguageAbiSpec"
+cpp_file = "include/valiant/model/project_model.hpp"
+cpp_enum = "EnabledLanguage"
+label = "EnabledLanguage"
+group = "enabled_languages"
+
 [[abi.constants]]
 sysml_file = "models/sysml/valiant_abi.sysml"
 sysml_part = "ValiantConstantsAbiSpec"
