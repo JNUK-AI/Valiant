@@ -16,7 +16,7 @@ This document defines the Trusted Computing Base (`TCB`) boundary for `Valiant`.
 
 This repository file forms the thin `CLI` I/O boundary outside the verified header libraries:
 
-- TCB_FILE: `src/cli/main.cpp` — Thin `CLI` entry point for pipeline execution and `-E` utility subcommands.
+- TCB_FILE: `src/cli/main.cpp` — Thin `CLI` entry point for pipeline execution, `-E` utilities, and `-P` script mode.
 
 ## Known Soundness Limits
 

@@ -23,7 +23,7 @@ inline constexpr size_t kInitialOffset = 0;
 
 /// @brief Number of `CMake` commands supported in `Valiant`.
 /// @satisfies REQ-VL-002
-inline constexpr size_t kSupportedCommandCount = 24;
+inline constexpr size_t kSupportedCommandCount = 31;
 
 /// @brief Number of source file extensions supported by `MakefileGenerator`.
 /// @satisfies REQ-VL-002

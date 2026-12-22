@@ -10,6 +10,8 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -18,6 +20,7 @@ namespace {
 void print_usage(std::ostream& os)
 {
     os << "Usage: valiant -S <source_dir> -B <build_dir>\n"
+       << "       valiant [-D<VAR>=<VAL>...] -P <script>\n"
        << "       valiant -E <command> [args...]\n";
 }
 
@@ -143,6 +146,8 @@ int main(int argc, char* argv[])
 
         std::filesystem::path source_dir = ".";
         std::filesystem::path build_dir = ".";
+        std::filesystem::path script_path;
+        std::vector<std::pair<std::string, std::string>> defines;
 
         for (int i = 1; i < argc; ++i) {
             const std::string_view arg(argv[i]);
@@ -154,11 +159,37 @@ int main(int argc, char* argv[])
                 source_dir = argv[++i];
             } else if (arg == "-B" && i + 1 < argc) {
                 build_dir = argv[++i];
+            } else if (arg == "-P" && i + 1 < argc) {
+                script_path = argv[++i];
+            } else if (arg.starts_with("-D") && arg.size() > 2) {
+                const std::string_view spec = arg.substr(2);
+                const std::size_t eq = spec.find('=');
+                if (eq == std::string_view::npos || eq == 0) {
+                    std::cerr << "error: malformed -D definition '" << arg << "'\n";
+                    print_usage(std::cerr);
+                    return 1;
+                }
+                std::string_view key = spec.substr(0, eq);
+                const std::size_t colon = key.find(':');
+                if (colon != std::string_view::npos) {
+                    key = key.substr(0, colon);
+                }
+                defines.emplace_back(std::string(key), std::string(spec.substr(eq + 1)));
             } else {
                 std::cerr << "error: unknown or incomplete option '" << arg << "'\n";
                 print_usage(std::cerr);
                 return 1;
             }
+        }
+
+        const std::string self_cmd = resolve_self_command(argc > 0 ? argv[0] : nullptr);
+        if (!script_path.empty()) {
+            const std::string script_text = read_text_file(script_path);
+            valiant::parser::Parser parser(script_text, script_path.string());
+            const valiant::ast::File ast_file = parser.parse();
+            valiant::model::ProjectModelBuilder builder(script_path.parent_path(), { }, ".", self_cmd);
+            builder.run_script(ast_file, defines);
+            return 0;
         }
 
         const std::filesystem::path cmake_lists = source_dir / "CMakeLists.txt";
@@ -167,7 +198,6 @@ int main(int argc, char* argv[])
         valiant::parser::Parser parser(source_text, cmake_lists.string());
         const valiant::ast::File ast_file = parser.parse();
 
-        const std::string self_cmd = resolve_self_command(argc > 0 ? argv[0] : nullptr);
         valiant::model::ProjectModelBuilder builder(source_dir, { }, build_dir, self_cmd);
         const valiant::model::Project project = builder.build(ast_file);
 

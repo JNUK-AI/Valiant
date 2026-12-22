@@ -11,6 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
@@ -265,6 +266,61 @@ public:
                 throw_error(loc, "failed to create directory '" + dir.string() + "': " + ec.message());
             }
         }
+    }
+
+    /// @brief Read an entire file into a string with fail-closed diagnostics.
+    /// @param path Input file path.
+    /// @param loc Source location for error diagnostics.
+    /// @return File contents as a string.
+    /// @satisfies REQ-VL-020
+    static std::string read_file(const std::filesystem::path& path, const ast::SourceLocation& loc)
+    {
+        std::ifstream ifs(path, std::ios::in | std::ios::binary);
+        if (!ifs) {
+            throw_error(loc, "failed to read file '" + path.string() + "'");
+        }
+        std::ostringstream ss;
+        ss << ifs.rdbuf();
+        return ss.str();
+    }
+
+    /// @brief Write text content to a file, creating parent directories first.
+    /// @param path Output file path.
+    /// @param content Text content to write.
+    /// @param loc Source location for error diagnostics.
+    /// @satisfies REQ-VL-020
+    static void write_file(
+        const std::filesystem::path& path,
+        const std::string& content,
+        const ast::SourceLocation& loc)
+    {
+        if (path.has_parent_path()) {
+            std::error_code ec;
+            std::filesystem::create_directories(path.parent_path(), ec);
+            if (ec) {
+                throw_error(loc, "failed to create parent directory for '" + path.string() + "': " + ec.message());
+            }
+        }
+        std::ofstream ofs(path, std::ios::out | std::ios::binary | std::ios::trunc);
+        if (!ofs) {
+            throw_error(loc, "failed to write file '" + path.string() + "'");
+        }
+        ofs << content;
+        if (!ofs) {
+            throw_error(loc, "failed while writing file '" + path.string() + "'");
+        }
+    }
+
+    /// @brief Query the host machine processor identifier via `POSIX` `uname`.
+    /// @return Host architecture string, or `unknown` on failure.
+    /// @satisfies REQ-VL-020
+    static std::string system_processor()
+    {
+        struct utsname info { };
+        if (::uname(&info) == 0 && info.machine[0] != '\0') {
+            return std::string(info.machine);
+        }
+        return "unknown";
     }
 
 private:

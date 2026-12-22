@@ -1,5 +1,5 @@
 package ValiantRequirements {
-    doc /* Normative requirements REQ-VL-001 through REQ-VL-024 mapping to VC-1 through VC-24. */
+    doc /* Normative requirements REQ-VL-001 through REQ-VL-026 mapping to VC-1 through VC-26. */
     private import VanguardNormative::*;
 
     requirement def <'REQ-VL-001'> VC1_ParsingCompleteness {
@@ -261,6 +261,28 @@ package ValiantRequirements {
             'standard' = "CMake Command Reference";
             volume = "1";
             clause = "cmake-commands(7) Project Commands";
+            normType = "shall";
+            uri = "https://cmake.org/cmake/help/latest/manual/cmake-commands.7.html";
+        }
+    }
+
+    requirement def <'REQ-VL-025'> VC25_StringAndMathEvaluation {
+        doc /* Valiant shall evaluate string transformations, integer expressions, and script-mode invocations deterministically and fail-closed. */
+        @NormativeRef {
+            'standard' = "CMake Command Reference";
+            volume = "1";
+            clause = "cmake-commands(7) string and math";
+            normType = "shall";
+            uri = "https://cmake.org/cmake/help/latest/manual/cmake-commands.7.html";
+        }
+    }
+
+    requirement def <'REQ-VL-026'> VC26_SubdirectoryAndSourceProperties {
+        doc /* Valiant shall evaluate subdirectories, build options, compile features, source compile options, and header dependencies deterministically. */
+        @NormativeRef {
+            'standard' = "CMake Command Reference";
+            volume = "1";
+            clause = "cmake-commands(7) Subdirectories and Properties";
             normType = "shall";
             uri = "https://cmake.org/cmake/help/latest/manual/cmake-commands.7.html";
         }

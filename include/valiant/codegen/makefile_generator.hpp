@@ -59,7 +59,7 @@ public:
         emit_target_variables(out, project, ordered_targets, src_from_build);
         emit_all_target(out, project, ordered_targets);
         emit_target_rules(out, project, ordered_targets);
-        emit_compile_rules(out, project, ordered_targets, src_from_build);
+        emit_compile_rules(out, project, ordered_targets, abs_src, abs_build, src_from_build);
         emit_custom_rules(out, project, abs_src, abs_build, src_from_build);
         emit_test_rule(out, project);
         emit_lifecycle_rules(out, project, ordered_targets, abs_src, abs_build, src_from_build);
@@ -574,12 +574,16 @@ private:
     /// @param out Output stream.
     /// @param project `Project` model.
     /// @param targets Targets sorted in topological order.
+    /// @param abs_src Absolute source directory path.
+    /// @param abs_build Absolute build directory path.
     /// @param src_from_build Relative path from build directory to source directory.
     /// @satisfies REQ-VL-017
     static void emit_compile_rules(
         std::ostringstream& out,
         const model::Project& project,
         const std::vector<const model::Target*>& targets,
+        const std::filesystem::path& abs_src,
+        const std::filesystem::path& abs_build,
         const std::filesystem::path& src_from_build)
     {
         for (const model::Target* target : targets) {
@@ -596,7 +600,11 @@ private:
                 const std::string rebased_src = rebase_path(src, src_from_build);
                 const std::string obj = object_path_for(target->name, src);
 
-                out << obj << ": " << rebased_src << "\n";
+                out << obj << ": " << rebased_src;
+                for (const auto& hdr : target->header_deps) {
+                    out << " " << normalize_make_path(hdr, project, abs_src, abs_build, src_from_build);
+                }
+                out << "\n";
                 out << "\t@mkdir -p $(@D)\n";
                 if (is_c_source(src)) {
                     out << "\t$(CC) $(CFLAGS)";
@@ -610,6 +618,12 @@ private:
                 }
                 if (has_opts) {
                     out << " $(" << prefix << "_COMPILE_OPTIONS)";
+                }
+                if (const auto it = project.source_compile_options.find(src);
+                    it != project.source_compile_options.end()) {
+                    for (const auto& opt : it->second) {
+                        out << " " << shell_quote(opt);
+                    }
                 }
                 out << " $(" << prefix << "_INCLUDES) -c " << rebased_src << " -o $@\n\n";
             }

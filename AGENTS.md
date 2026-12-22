@@ -15,7 +15,7 @@ This guide defines the mandatory rules for agents and contributors working in Va
 
 ## Requirement Ownership Map
 
-All 24 requirements map one-to-one to verification conditions `VC-1` through `VC-24`. All 24 traces carry `verified` status with header modules, `Z3` proofs, `TLA+` checks, and host tests on disk.
+All 26 requirements map one-to-one to verification conditions `VC-1` through `VC-26`. All 26 traces carry `verified` status with header modules, `Z3` proofs, `TLA+` checks, and host tests on disk.
 
 | Requirement | Condition | Phase | Owning Component | `Z3` Proof | Runtime Test |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -43,6 +43,8 @@ All 24 requirements map one-to-one to verification conditions `VC-1` through `VC
 | `REQ-VL-022` | `VC-22` | Phase 3 | `include/valiant/codegen/makefile_generator.hpp` | `verification/smt/REQ-VL-022.py` | `tests/host/test_phase3_makefile.cpp` |
 | `REQ-VL-023` | `VC-23` | Phase 3 | `include/valiant/codegen/makefile_generator.hpp` | `verification/smt/REQ-VL-023.py` | `tests/host/test_phase3_makefile.cpp` |
 | `REQ-VL-024` | `VC-24` | Phase 2 | `include/valiant/model/project_model.hpp` | `verification/smt/REQ-VL-024.py` | `tests/host/test_phase2_model.cpp` |
+| `REQ-VL-025` | `VC-25` | Phase 2 | `include/valiant/model/script_evaluator.hpp`, `include/valiant/model/project_model.hpp` | `verification/smt/REQ-VL-025.py` | `tests/host/test_phase2_model.cpp` |
+| `REQ-VL-026` | `VC-26` | Phase 2 | `include/valiant/model/project_model.hpp` | `verification/smt/REQ-VL-026.py` | `tests/host/test_phase2_model.cpp` |
 
 ## Mandatory Verification Commands
 

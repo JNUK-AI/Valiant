@@ -41,6 +41,13 @@ package ValiantProjectModel {
         enum FileOp;
         enum EnableTesting;
         enum AddTest;
+        enum StringOp;
+        enum MathExpr;
+        enum MessageLog;
+        enum AddSubdirectory;
+        enum OptionDecl;
+        enum TargetCompileFeatures;
+        enum SetSourceFilesProperties;
     }
 
     enum def EnabledLanguage {
@@ -109,6 +116,7 @@ package ValiantProjectModel {
         attribute name : ScalarValues::String;
         attribute targetType : TargetType;
         attribute sources : ScalarValues::String[1..*];
+        attribute header_deps : ScalarValues::String[0..*];
         attribute include_dirs : ScalarValues::String[0..*];
         attribute public_include_dirs : ScalarValues::String[0..*];
         attribute compile_options : ScalarValues::String[0..*];
@@ -136,6 +144,7 @@ package ValiantProjectModel {
         item importedTargets : ImportedTarget[0..*];
         item tests : TestSpec[0..*];
         item dependencyEdges : TargetDependencyEdge[0..*];
+        attribute sourceCompileOptions : ScalarValues::String[0..*];
         attribute loc : SourceLocation;
     }
 
@@ -215,8 +224,24 @@ package ValiantProjectModel {
         (testCount == uniqueTestCount) and importedLinkResolved
     }
 
+    constraint def StringMathScriptConstraint {
+        doc /* VC-25: Division by zero and invalid string or script inputs fail closed. */
+        in attribute divisorIsZero : ScalarValues::Boolean;
+        in attribute validOperation : ScalarValues::Boolean;
+        in attribute accepted : ScalarValues::Boolean;
+        accepted implies (validOperation and not divisorIsZero)
+    }
+
+    constraint def SubdirectorySourcePropConstraint {
+        doc /* VC-26: Subdirectory nesting stays bounded and source compile options map to valid sources. */
+        in attribute subdirDepth : ScalarValues::Natural;
+        in attribute maxSubdirDepth : ScalarValues::Natural;
+        in attribute headerDepsTracked : ScalarValues::Boolean;
+        (subdirDepth <= maxSubdirDepth) and headerDepsTracked
+    }
+
     part def Phase2ModelContract {
-        doc /* Verification contract grouping all ten Phase 2 project model constraints. */
+        doc /* Verification contract grouping all twelve Phase 2 project model constraints. */
         constraint vc8UniqueTargets : TargetNameUniquenessConstraint;
         constraint vc9RefIntegrity : TargetReferenceIntegrityConstraint;
         constraint vc10SourceExists : SourceExistenceConstraint;
@@ -227,6 +252,8 @@ package ValiantProjectModel {
         constraint vc20HostDiscovery : HostDiscoveryFailClosedConstraint;
         constraint vc21CustomRules : CustomBuildRuleIntegrityConstraint;
         constraint vc24OptionsTests : TargetOptionsAndTestRegistryConstraint;
+        constraint vc25StringMath : StringMathScriptConstraint;
+        constraint vc26SubdirProps : SubdirectorySourcePropConstraint;
     }
 
     port def ProjectModelOutputPort {
@@ -314,6 +341,16 @@ package ValiantProjectModel {
         in item testSpec : TestSpec;
     }
 
+    action def EvaluateStringAndMathAction {
+        doc /* Evaluates string transformations, integer arithmetic, messages, and script invocations. */
+        in attribute expressionText : ScalarValues::String;
+    }
+
+    action def EvaluateSubdirectoryAction {
+        doc /* Evaluates subdirectories, options, compile features, and source file properties. */
+        in attribute subdirPath : ScalarValues::String;
+    }
+
     part def ProjectModelBuilder {
         doc /* Phase 2 command interpreter, target registry, and DAG validator component. */
         attribute projectRoot : ScalarValues::String;
@@ -338,6 +375,8 @@ package ValiantProjectModel {
         action resolveHost : ResolveHostDiscoveryAction;
         action registerCustom : RegisterCustomRulesAction;
         action registerOptionsTests : RegisterOptionsAndTestsAction;
+        action evalStringMath : EvaluateStringAndMathAction;
+        action evalSubdirectory : EvaluateSubdirectoryAction;
 
         part contract : Phase2ModelContract;
     }

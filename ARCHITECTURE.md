@@ -25,7 +25,7 @@ CMakeLists.txt (text input)
 ```
 
 - **Phase 1 (`ValiantParser`, `AstVisitor`, `Serializer`):** Parses commands, line comments, `#[[...]]` bracket comments, whitespace, quoted arguments, unquoted legacy arguments, and bracket arguments. Decodes `\t`, `\r`, `\n`, `\;`, and non-alphanumeric escapes, and rejects alphanumeric escapes. Preserves `${}`, `$ENV{}`, and `$CACHE{}` verbatim with one-based `SourceLocation` spans and `serialize` round-trip checks (`VC-1` to `VC-7`).
-- **Phase 2 (`ProjectModelBuilder`, `ScriptState`, `HostDiscovery`):** Interprets all 24 supported commands including variables, lists, functions, loops, branches, includes, host discovery, custom rules, compile options, and tests. Checks target uniqueness (`VC-8`), target references (`VC-9`), disk or generated source existence (`VC-10`), `DAG` acyclicity (`VC-11`), and command coverage (`VC-12`). Enforces lexical scoping (`VC-18`), bounded nesting (`VC-19`), fail-closed discovery (`VC-20`), unique custom rules (`VC-21`), and options plus test specs (`VC-24`).
+- **Phase 2 (`ProjectModelBuilder`, `ScriptState`, `HostDiscovery`):** Interprets 31 commands covering scripting, strings, arithmetic, subdirectories, options, host discovery, custom rules, compile options, and tests. Checks target uniqueness (`VC-8`), references (`VC-9`), sources (`VC-10`), `DAG` acyclicity (`VC-11`), and command coverage (`VC-12`). Enforces scoping (`VC-18`), depth bounds (`VC-19`), discovery (`VC-20`), custom rules (`VC-21`), and options (`VC-24`). Validates string or math checks (`VC-25`) and subdirectory properties (`VC-26`).
 - **Phase 3 (`MakefileGenerator`):** Emits `.POSIX:`, `:::=` toolchain macros (`CC`, `CXX`, `AS`, `AR`, `CFLAGS`, `CXXFLAGS`, `ASFLAGS`), and per-target `_SOURCES`, `_OBJECTS`, `_INCLUDES`, and optional `_COMPILE_OPTIONS` macros. Rebases paths for out-of-source `-S`/`-B` builds and maps objects under `build/<target>/` (`..` mapped to `__up__`). Emits explicit compile rules with `$(@D)` for `.c`, `.cpp`, `.s`, and `.S` (`VC-17`), `ar rcs` archives, and `-shared -fPIC` shared links (`-Wl,-rpath,'$$ORIGIN'`). Orders static links in reverse-topological order (`VC-14`, `VC-15`), emits quoted custom rules (`VC-22`), sequential `test` targets (`VC-23`), and `all`/`clean`/`.PHONY` rules (`VC-13`, `VC-16`).
 
 ### Scope Boundaries
@@ -68,10 +68,10 @@ Valiant builds itself without `CMake` or `CTest` using a two-stage `POSIX.1-2024
 | File | Package | Role |
 | :--- | :--- | :--- |
 | [models/sysml/valiant_ast.sysml](models/sysml/valiant_ast.sysml) | `ValiantAstModel` | Phase 1 grammar, AST nodes, parser actions, and `VC-1` to `VC-7` constraints. |
-| [models/sysml/valiant_project.sysml](models/sysml/valiant_project.sysml) | `ValiantProjectModel` | Phase 2 project model, script evaluation, host discovery, and `VC-8` to `VC-12`, `VC-18` to `VC-21`, and `VC-24` constraints. |
+| [models/sysml/valiant_project.sysml](models/sysml/valiant_project.sysml) | `ValiantProjectModel` | Phase 2 project model, script evaluation, host discovery, and `VC-8` to `VC-12`, `VC-18` to `VC-21`, and `VC-24` to `VC-26` constraints. |
 | [models/sysml/valiant_makefile.sysml](models/sysml/valiant_makefile.sysml) | `ValiantMakefileModel` | Phase 3 `POSIX.1-2024` `Makefile` model and `VC-13` to `VC-17`, `VC-22`, and `VC-23` constraints. |
 | [models/sysml/valiant_abi.sysml](models/sysml/valiant_abi.sysml) | `ValiantAbiSpec` | Declarative ABI enums and constants for C++23 refinement checks. |
-| [models/sysml/valiant_requirements.sysml](models/sysml/valiant_requirements.sysml) | `ValiantRequirements` | Normative requirements `REQ-VL-001` through `REQ-VL-024`. |
+| [models/sysml/valiant_requirements.sysml](models/sysml/valiant_requirements.sysml) | `ValiantRequirements` | Normative requirements `REQ-VL-001` through `REQ-VL-026`. |
 | [models/sysml/valiant_architecture.sysml](models/sysml/valiant_architecture.sysml) | `ValiantSystemArchitecture` | System assembly, `ModuleDagSpec`, and requirement satisfaction links. |
 | [models/sysml/valiant_verification.sysml](models/sysml/valiant_verification.sysml) | `ValiantVerification` | `@VerificationTrace` definitions linking requirements to proofs and tests. |
 
@@ -90,9 +90,9 @@ Valiant builds itself without `CMake` or `CTest` using a two-stage `POSIX.1-2024
 ## Data Model and ABI Refinement
 
 - **Phase 1 AST:** `SourceLocation` (`line`, `column`, `offset`, `file`), `QuotedArgument`, `UnquotedArgument` (`is_legacy`), `BracketArgument` (`bracket_count`), `Argument`, `Command` (`is_quoted_name`), and `File`.
-- **Phase 2 Model:** `TargetType`, `VisibilityScope`, `Target` (`sources`, `include_dirs`, `public_include_dirs`, `compile_options`, `links`, `public_links`, `link_dirs`, `topo_order`, `loc`), and `Project`. Adds `CustomCommand`, `CustomTarget`, `ImportedTarget`, `TestSpec`, `ScriptState`, and `HostDiscovery` for scripting, discovery, and test registries.
-- **Phase 3 Layout:** Makefiles open with `.POSIX:` and `:::=` macro bindings. Object files sit under `build/<target>/` (`build/app/src/main.o`). Source and include paths rebase relative to `build_dir`, and compile rules use `$(@D)` with `<target>_SOURCES`, `<target>_OBJECTS`, and `<target>_INCLUDES`. Emits optional `<target>_COMPILE_OPTIONS`, quoted custom rules, and sequential `test` rules when configured.
-- **ABI Refinement:** `models/sysml/valiant_abi.sysml` binds `TargetTypeAbiSpec`, `LinkVisibilityAbiSpec`, `EnabledLanguageAbiSpec`, and `ValiantConstantsAbiSpec` (`kSupportedCommandCount = 24`, `kSupportedSourceExtCount = 4`).
+- **Phase 2 Model:** `TargetType`, `VisibilityScope`, `Target` (`sources`, `header_deps`, `include_dirs`, `public_include_dirs`, `compile_options`, `links`, `public_links`, `link_dirs`, `topo_order`, `loc`), and `Project`. Adds `source_compile_options`, `CustomCommand`, `CustomTarget`, `ImportedTarget`, `TestSpec`, `ScriptState`, and `HostDiscovery` for scripting, discovery, and test registries.
+- **Phase 3 Layout:** Makefiles open with `.POSIX:` and `:::=` macro bindings. Object files sit under `build/<target>/` (`build/app/src/main.o`). Source and include paths rebase relative to `build_dir`, and compile rules use `$(@D)` with `<target>_SOURCES`, `<target>_OBJECTS`, and `<target>_INCLUDES`. Emits optional `<target>_COMPILE_OPTIONS`, per-source compile options, header prerequisites, quoted custom rules, and sequential `test` rules.
+- **ABI Refinement:** `models/sysml/valiant_abi.sysml` binds `TargetTypeAbiSpec`, `LinkVisibilityAbiSpec`, `EnabledLanguageAbiSpec`, and `ValiantConstantsAbiSpec` (`kSupportedCommandCount = 31`, `kSupportedSourceExtCount = 4`).
 
 ## Vanguard Verification Pipeline
 
@@ -104,7 +104,7 @@ INIT
   -> SysML v2 validation (syster 0.5.1-alpha, doc blocks, wired defs, strict hygiene)
   -> Declarative ABI refinement check (TargetTypeAbiSpec, LinkVisibilityAbiSpec, EnabledLanguageAbiSpec, ValiantConstantsAbiSpec)
   -> @NormativeRef, @VerificationTrace bijection, requirement granularity, and zero-orphan audit
-  -> 24 per-requirement Z3 SMT obligations (unsat counterexample, sat witness, sat mutant)
+  -> 26 per-requirement Z3 SMT obligations (unsat counterexample, sat witness, sat mutant)
   -> TLA+ / TLC state-machine check (ValiantPipeline.tla)
   -> 11-discipline test matrix with executed-test closure (unit, smoke, integration, system, coverage, fuzz, performance, security, resilience, usability, accessibility)
   -> Quality gates (format, doxygen AST coverage, ASD-STE100, British English, SI units, module DAG)

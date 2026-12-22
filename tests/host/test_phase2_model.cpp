@@ -599,4 +599,158 @@ TEST(Phase2Model, RejectsInvalidListFileAndCompileOptionInputs)
     }
 }
 
+TEST(Phase2Model, EvaluatesStringMathMessageFileAndScriptMode)
+{
+    TempProjectDir dir("string_math");
+    dir.touch("input.txt");
+    const std::string in_file = (dir.path() / "input.txt").generic_string();
+    const std::string out_file = (dir.path() / "out.txt").generic_string();
+
+    const std::string script = "string(FIND \"sym=path/to/file\" \"=\" EQ_POS)\n"
+                               "string(FIND \"a=b=c\" \"=\" LAST_EQ REVERSE)\n"
+                               "string(FIND \"abc\" \"z\" MISS_POS)\n"
+                               "string(SUBSTRING \"sym=path/to/file\" 0 ${EQ_POS} SYM)\n"
+                               "math(EXPR PSTART \"${EQ_POS} + 1\")\n"
+                               "math(EXPR COMBO \"(0x10 - 2) * 3 / 2 % 10\")\n"
+                               "string(SUBSTRING \"sym=path/to/file\" ${PSTART} -1 VAL)\n"
+                               "string(APPEND SYM \"_ext\")\n"
+                               "string(PREPEND SYM \"pre_\")\n"
+                               "string(REPLACE \"to\" \"from\" REPLACED \"${VAL}\")\n"
+                               "string(REGEX REPLACE \"[0-9]+\" \"N\" RX_REP \"a1b2\")\n"
+                               "string(REGEX MATCH \"[0-9]+\" RX_MAT \"a42b\")\n"
+                               "string(TOUPPER \"ab\" UP)\n"
+                               "string(TOLOWER \"CD\" LO)\n"
+                               "string(STRIP \"  hi  \" ST)\n"
+                               "string(LENGTH \"hello\" LEN)\n"
+                               "string(MAKE_C_IDENTIFIER \"foo-bar.baz\" CID)\n"
+                               "if(\"${CMAKE_SYSTEM_PROCESSOR}\" MATCHES \"^.+\")\n"
+                               "    file(READ \""
+        + in_file
+        + "\" DATA)\n"
+          "    file(WRITE \""
+        + out_file
+        + "\" \"${SYM}|${REPLACED}|${RX_REP}|${RX_MAT}|${UP}|${LO}|${ST}|${LEN}|${CID}|${COMBO}|${LAST_EQ}|${MISS_POS}|${DEF_VAR}\")\n"
+          "endif()\n"
+          "message(STATUS \"script ok\")\n"
+          "message()\n";
+
+    valiant::parser::Parser parser(script, (dir.path() / "s.cmake").string());
+    valiant::model::ProjectModelBuilder builder(dir.path());
+    builder.run_script(parser.parse(), { { "DEF_VAR", "cli_val" } });
+
+    std::ifstream ifs(out_file);
+    std::string rendered;
+    std::getline(ifs, rendered);
+    EXPECT_EQ(rendered, "pre_sym_ext|path/from/file|aNbN|42|AB|cd|hi|5|foo_bar_baz|1|3|-1|cli_val");
+}
+
+TEST(Phase2Model, EvaluatesSubdirectoriesOptionsFeaturesAndSourceProps)
+{
+    TempProjectDir dir("subdir_props");
+    dir.touch("sub/include/sub.hpp");
+    dir.touch("sub/src/sub.cpp");
+    dir.touch("sub/src/extra.cpp");
+    dir.touch("main.cpp");
+
+    {
+        std::ofstream ofs(dir.path() / "sub/CMakeLists.txt");
+        ofs << "project(SubProj VERSION 2.0 LANGUAGES CXX)\n"
+            << "add_library(sublib STATIC src/sub.cpp src/extra.cpp include/sub.hpp)\n"
+            << "set_source_files_properties(src/extra.cpp PROPERTIES COMPILE_OPTIONS \"-O1;-Wall\")\n"
+            << "target_include_directories(sublib\n"
+            << "    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>\n"
+            << "           $<INSTALL_INTERFACE:include>)\n"
+            << "target_compile_features(sublib PUBLIC cxx_std_20 c_std_17)\n"
+            << "option(SUB_OPT \"Enable sub option\" ON)\n"
+            << "include(CTest)\n";
+    }
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
+                              "project(RootProj LANGUAGES CXX)\n"
+                              "add_subdirectory(sub)\n"
+                              "add_executable(app main.cpp)\n"
+                              "target_link_libraries(app PRIVATE sublib ${CMAKE_DL_LIBS})\n";
+
+    valiant::parser::Parser parser(cmake, (dir.path() / "CMakeLists.txt").string());
+    valiant::model::ProjectModelBuilder builder(dir.path());
+    const valiant::model::Project proj = builder.build(parser.parse());
+
+    EXPECT_EQ(proj.name, "RootProj");
+    EXPECT_TRUE(proj.testing_enabled);
+    EXPECT_EQ(proj.cxx_standard, "20");
+    EXPECT_EQ(proj.c_standard, "17");
+    const auto* sublib = proj.find_target("sublib");
+    ASSERT_NE(sublib, nullptr);
+    ASSERT_EQ(sublib->sources.size(), 2U);
+    ASSERT_EQ(sublib->header_deps.size(), 1U);
+    EXPECT_EQ(sublib->header_deps[0], "sub/include/sub.hpp");
+    ASSERT_EQ(sublib->public_include_dirs.size(), 1U);
+    EXPECT_EQ(sublib->public_include_dirs[0], "sub/include");
+    ASSERT_TRUE(proj.source_compile_options.contains("sub/src/extra.cpp"));
+    EXPECT_EQ(proj.source_compile_options.at("sub/src/extra.cpp").size(), 2U);
+}
+
+TEST(Phase2Model, RejectsInvalidStringMathAndMessageInputs)
+{
+    TempProjectDir dir("bad_str_math");
+    valiant::model::ProjectModelBuilder builder(dir.path());
+
+    for (const std::string bad : {
+             "string()\n",
+             "string(UNKNOWN a b)\n",
+             "string(FIND a b)\n",
+             "string(FIND a b out BAD)\n",
+             "string(SUBSTRING abc 0)\n",
+             "string(SUBSTRING abc 9 1 out)\n",
+             "string(SUBSTRING abc 0 -2 out)\n",
+             "string(APPEND)\n",
+             "string(REPLACE a b)\n",
+             "string(REPLACE \"\" b out c)\n",
+             "string(REGEX)\n",
+             "string(REGEX BAD pat out in)\n",
+             "string(TOUPPER only_one)\n",
+             "math(BAD x \"1+1\")\n",
+             "math(EXPR x \"1 / 0\")\n",
+             "math(EXPR x \"1 % 0\")\n",
+             "math(EXPR x \"1 +\")\n",
+             "math(EXPR x \"(1 + 2\")\n",
+             "math(EXPR x \"0x\")\n",
+             "math(EXPR x \"1 2\")\n",
+             "message(FATAL_ERROR \"boom\")\n",
+             "file(READ only_one)\n",
+             "file(READ missing.txt out)\n",
+             "file(WRITE)\n",
+         }) {
+        valiant::parser::Parser parser(bad, "CMakeLists.txt");
+        EXPECT_THROW(builder.build(parser.parse()), std::runtime_error) << bad;
+    }
+}
+
+TEST(Phase2Model, RejectsInvalidSubdirectoryOptionAndSourcePropInputs)
+{
+    TempProjectDir dir("bad_sub_props");
+    dir.touch("only_hdr.hpp");
+    std::filesystem::create_directories(dir.path() / "loop");
+    {
+        std::ofstream ofs(dir.path() / "loop/CMakeLists.txt");
+        ofs << "add_subdirectory(../loop)\n";
+    }
+    valiant::model::ProjectModelBuilder builder(dir.path());
+
+    for (const std::string bad : {
+             "add_subdirectory()\n",
+             "add_subdirectory(missing_dir)\n",
+             "add_subdirectory(loop)\n",
+             "option(ONLY_NAME)\n",
+             "target_compile_features()\n",
+             "target_compile_features(missing PUBLIC cxx_std_23)\n",
+             "set_source_files_properties(a.cpp)\n",
+             "add_executable(hdr_only only_hdr.hpp)\n",
+             "add_library(hdr_only STATIC only_hdr.hpp)\n",
+         }) {
+        valiant::parser::Parser parser(bad, "CMakeLists.txt");
+        EXPECT_THROW(builder.build(parser.parse()), std::runtime_error) << bad;
+    }
+}
+
 } // namespace

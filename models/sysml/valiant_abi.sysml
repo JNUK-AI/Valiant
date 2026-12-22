@@ -26,7 +26,7 @@ package ValiantAbiSpec {
         attribute kInitialLine : ScalarValues::Integer = 1;
         attribute kInitialColumn : ScalarValues::Integer = 1;
         attribute kInitialOffset : ScalarValues::Integer = 0;
-        attribute kSupportedCommandCount : ScalarValues::Integer = 24;
+        attribute kSupportedCommandCount : ScalarValues::Integer = 31;
         attribute kSupportedSourceExtCount : ScalarValues::Integer = 4;
     }
 

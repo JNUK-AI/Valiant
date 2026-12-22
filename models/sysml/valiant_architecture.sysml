@@ -15,7 +15,7 @@ package ValiantSystemArchitecture {
     }
 
     part def CliFrontend {
-        doc /* Thin CLI wrapper invoking pipeline phases and -E utility commands. */
+        doc /* Thin CLI wrapper invoking pipeline phases plus -E and -P modes. */
         port textOut : ~CmakeTextInputPort;
         port makefileIn : ~MakefileOutputPort;
         port diagIn : ~DiagnosticOutputPort;
@@ -75,4 +75,6 @@ package ValiantSystemArchitecture {
     assert satisfy requirement VC22_CustomRuleEmission by valiantSystem.makefileGenerator;
     assert satisfy requirement VC23_TestTargetEmission by valiantSystem.makefileGenerator;
     assert satisfy requirement VC24_TargetOptionsAndTestsModel by valiantSystem.modelBuilder;
+    assert satisfy requirement VC25_StringAndMathEvaluation by valiantSystem.modelBuilder;
+    assert satisfy requirement VC26_SubdirectoryAndSourceProperties by valiantSystem.modelBuilder;
 }

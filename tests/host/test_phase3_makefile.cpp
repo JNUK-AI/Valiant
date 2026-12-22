@@ -447,4 +447,68 @@ TEST(Phase3Makefile, BuildsVictoriOsStyleScriptedProjectWithGTest)
     EXPECT_EQ(std::system(("make -C \"" + bld.string() + "\" test >/dev/null").c_str()), 0);
 }
 
+TEST(Phase3Makefile, BuildsSubdirectoryScriptModeAndSourceCompileOptions)
+{
+    TempBuildWorkspace ws("subdir_script");
+    ws.write_file("sub/gen.cmake",
+        "file(READ \"${IN_FILE}\" RAW)\n"
+        "string(FIND \"${RAW}\" \"=\" EQ_POS)\n"
+        "math(EXPR START \"${EQ_POS} + 1\")\n"
+        "string(SUBSTRING \"${RAW}\" ${START} -1 NUM)\n"
+        "file(WRITE \"${OUT_FILE}\" \"#define GEN_VAL ${NUM}\\n\")\n");
+    ws.write_file("sub/val.txt", "k=42");
+    ws.write_file("sub/src/unit.cpp",
+        "#include \"gen.hpp\"\n"
+        "#ifndef PER_FILE_DEF\n"
+        "#error missing PER_FILE_DEF\n"
+        "#endif\n"
+        "int get_val() { return GEN_VAL + PER_FILE_DEF; }\n");
+    ws.write_file("sub/CMakeLists.txt",
+        "project(Sub LANGUAGES CXX)\n"
+        "set(GEN_HDR \"${CMAKE_CURRENT_BINARY_DIR}/gen.hpp\")\n"
+        "add_custom_command(\n"
+        "    OUTPUT \"${GEN_HDR}\"\n"
+        "    COMMAND ${CMAKE_COMMAND} \"-DIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/val.txt\" \"-DOUT_FILE=${GEN_HDR}\" -P \"${CMAKE_CURRENT_SOURCE_DIR}/gen.cmake\"\n"
+        "    DEPENDS \"${CMAKE_CURRENT_SOURCE_DIR}/val.txt\" \"${CMAKE_CURRENT_SOURCE_DIR}/gen.cmake\"\n"
+        "    VERBATIM\n"
+        ")\n"
+        "add_library(sublib STATIC src/unit.cpp \"${GEN_HDR}\")\n"
+        "target_include_directories(sublib PRIVATE \"${CMAKE_CURRENT_BINARY_DIR}\")\n"
+        "set_source_files_properties(src/unit.cpp PROPERTIES COMPILE_OPTIONS \"-DPER_FILE_DEF=0\")\n"
+        "target_compile_features(sublib PUBLIC cxx_std_23)\n"
+        "include(CTest)\n");
+    ws.write_file("main.cpp", "int get_val();\nint main() { return get_val() == 42 ? 0 : 1; }\n");
+    ws.write_file("CMakeLists.txt",
+        "cmake_minimum_required(VERSION 3.25)\n"
+        "project(Top LANGUAGES CXX)\n"
+        "add_subdirectory(sub)\n"
+        "add_executable(top_app main.cpp)\n"
+        "target_link_libraries(top_app PRIVATE sublib)\n"
+        "add_test(NAME top_app_test COMMAND top_app)\n");
+
+    const std::filesystem::path self_candidate = std::filesystem::exists("build/valiant")
+        ? std::filesystem::path("build/valiant")
+        : std::filesystem::path("valiant");
+    const std::string self_cmd = std::filesystem::exists(self_candidate)
+        ? std::filesystem::weakly_canonical(self_candidate).generic_string()
+        : "valiant";
+    const std::filesystem::path bld = ws.path() / "bld";
+    std::filesystem::create_directories(bld);
+
+    valiant::model::ProjectModelBuilder builder(ws.path(), { }, bld, self_cmd);
+    std::ifstream ifs(ws.path() / "CMakeLists.txt");
+    std::string cmake((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    valiant::codegen::MakefileGenerator gen;
+    const std::string makefile = gen.generate(
+        builder.build(valiant::parser::Parser(cmake, (ws.path() / "CMakeLists.txt").string()).parse()),
+        ws.path(), bld);
+    ws.write_file("bld/Makefile", makefile);
+
+    EXPECT_NE(makefile.find("-DPER_FILE_DEF=0"), std::string::npos);
+    EXPECT_NE(makefile.find("sub/gen.hpp"), std::string::npos);
+    EXPECT_EQ(std::system(("make -C \"" + bld.string() + "\" -n >/dev/null").c_str()), 0);
+    EXPECT_EQ(std::system(("CCACHE_DISABLE=1 make -C \"" + bld.string() + "\" >/dev/null").c_str()), 0);
+    EXPECT_EQ(std::system(("make -C \"" + bld.string() + "\" test >/dev/null").c_str()), 0);
+}
+
 } // namespace

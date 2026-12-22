@@ -5,10 +5,12 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <regex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -99,6 +101,15 @@ public:
     {
         const std::size_t idx = (parent_scope && scopes_.size() > 1) ? scopes_.size() - 2 : scopes_.size() - 1;
         scopes_[idx][name] = std::move(value);
+    }
+
+    /// @brief Bind a variable in the global root scope across active frames.
+    /// @param name Variable identifier.
+    /// @param value Value string to store.
+    /// @satisfies REQ-VL-018
+    void set_global(const std::string& name, std::string value)
+    {
+        scopes_[0][name] = std::move(value);
     }
 
     /// @brief Remove a variable binding from the current or parent scope.
@@ -399,6 +410,270 @@ public:
         return out;
     }
 
+    /// @brief Execute a `CMake` `string(...)` transformation command.
+    /// @param args Expanded `string` command arguments.
+    /// @param loc Source location for error diagnostics.
+    /// @satisfies REQ-VL-025
+    void eval_string_op(const std::vector<ExpandedArg>& args, const ast::SourceLocation& loc)
+    {
+        if (args.empty()) {
+            throw_error(loc, "string requires a subcommand");
+        }
+        const std::string& sub = args[0].text;
+        if (sub == "FIND") {
+            if (args.size() < 4 || args.size() > 5) {
+                throw_error(loc, "string(FIND) requires <string> <substring> <out_var> [REVERSE]");
+            }
+            const bool reverse = (args.size() == 5);
+            if (reverse && args[4].text != "REVERSE") {
+                throw_error(args[4].loc, "unexpected option '" + args[4].text + "' in string(FIND)");
+            }
+            const std::size_t pos = reverse
+                ? args[1].text.rfind(args[2].text)
+                : args[1].text.find(args[2].text);
+            set(args[3].text, pos == std::string::npos ? "-1" : std::to_string(pos));
+            return;
+        }
+        if (sub == "SUBSTRING") {
+            if (args.size() != 5) {
+                throw_error(loc, "string(SUBSTRING) requires <string> <begin> <length> <out_var>");
+            }
+            const std::string& src = args[1].text;
+            const std::int64_t begin = eval_math_expr(args[2].text, args[2].loc);
+            const std::int64_t length = eval_math_expr(args[3].text, args[3].loc);
+            if (begin < 0 || static_cast<std::size_t>(begin) > src.size()) {
+                throw_error(args[2].loc, "string(SUBSTRING) begin index out of range");
+            }
+            if (length < -1) {
+                throw_error(args[3].loc, "string(SUBSTRING) length must be >= -1");
+            }
+            const std::size_t ubegin = static_cast<std::size_t>(begin);
+            const std::size_t count = (length == -1) ? std::string::npos : static_cast<std::size_t>(length);
+            set(args[4].text, src.substr(ubegin, count));
+            return;
+        }
+        if (sub == "APPEND" || sub == "PREPEND") {
+            if (args.size() < 2) {
+                throw_error(loc, "string(" + sub + ") requires a variable name");
+            }
+            std::string extra;
+            for (std::size_t i = 2; i < args.size(); ++i) {
+                extra.append(args[i].text);
+            }
+            const std::string current = get(args[1].text).value_or("");
+            set(args[1].text, (sub == "APPEND") ? (current + extra) : (extra + current));
+            return;
+        }
+        if (sub == "REPLACE") {
+            if (args.size() < 4) {
+                throw_error(loc, "string(REPLACE) requires <match> <replace> <out_var> [inputs...]");
+            }
+            const std::string& needle = args[1].text;
+            if (needle.empty()) {
+                throw_error(args[1].loc, "string(REPLACE) match string must not be empty");
+            }
+            std::string input;
+            for (std::size_t i = 4; i < args.size(); ++i) {
+                input.append(args[i].text);
+            }
+            std::string out;
+            std::size_t pos = 0;
+            while (pos <= input.size()) {
+                const std::size_t hit = input.find(needle, pos);
+                if (hit == std::string::npos) {
+                    out.append(input, pos, std::string::npos);
+                    break;
+                }
+                out.append(input, pos, hit - pos);
+                out.append(args[2].text);
+                pos = hit + needle.size();
+            }
+            set(args[3].text, std::move(out));
+            return;
+        }
+        if (sub == "REGEX") {
+            if (args.size() < 4) {
+                throw_error(loc, "string(REGEX) requires mode, pattern, output, and inputs");
+            }
+            const std::string& mode = args[1].text;
+            if (mode == "REPLACE" && args.size() >= 5) {
+                std::string input;
+                for (std::size_t i = 5; i < args.size(); ++i) {
+                    input.append(args[i].text);
+                }
+                const std::regex re(args[2].text);
+                set(args[4].text, std::regex_replace(input, re, args[3].text));
+                return;
+            }
+            if (mode == "MATCH") {
+                std::string input;
+                for (std::size_t i = 4; i < args.size(); ++i) {
+                    input.append(args[i].text);
+                }
+                const std::regex re(args[2].text);
+                std::smatch m;
+                set(args[3].text, std::regex_search(input, m, re) ? m.str(0) : std::string());
+                return;
+            }
+            throw_error(args[1].loc, "unsupported string(REGEX) mode '" + mode + "'");
+        }
+        if (sub == "TOUPPER" || sub == "TOLOWER" || sub == "STRIP" || sub == "LENGTH" || sub == "MAKE_C_IDENTIFIER") {
+            if (args.size() != 3) {
+                throw_error(loc, "string(" + sub + ") requires <string> <out_var>");
+            }
+            const std::string& src = args[1].text;
+            if (sub == "LENGTH") {
+                set(args[2].text, std::to_string(src.size()));
+                return;
+            }
+            if (sub == "TOUPPER") {
+                std::string out;
+                out.reserve(src.size());
+                for (const char c : src) {
+                    out.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+                }
+                set(args[2].text, std::move(out));
+                return;
+            }
+            if (sub == "TOLOWER") {
+                set(args[2].text, to_lower(src));
+                return;
+            }
+            if (sub == "STRIP") {
+                std::size_t first = 0;
+                while (first < src.size() && std::isspace(static_cast<unsigned char>(src[first])) != 0) {
+                    ++first;
+                }
+                std::size_t last = src.size();
+                while (last > first && std::isspace(static_cast<unsigned char>(src[last - 1])) != 0) {
+                    --last;
+                }
+                set(args[2].text, src.substr(first, last - first));
+                return;
+            }
+            std::string ident;
+            ident.reserve(src.size());
+            for (const char c : src) {
+                ident.push_back(std::isalnum(static_cast<unsigned char>(c)) != 0 ? c : '_');
+            }
+            set(args[2].text, std::move(ident));
+            return;
+        }
+        throw_error(args[0].loc, "unsupported string subcommand '" + sub + "'");
+    }
+
+    /// @brief Evaluate a signed 64-bit integer expression for `math(EXPR ...)`.
+    /// @param expr Expression text containing integers and arithmetic operators.
+    /// @param loc Source location for error diagnostics.
+    /// @return Computed 64-bit signed integer result.
+    /// @satisfies REQ-VL-025
+    static std::int64_t eval_math_expr(std::string_view expr, const ast::SourceLocation& loc)
+    {
+        std::size_t pos = 0;
+        const auto skip_ws = [&]() {
+            while (pos < expr.size() && std::isspace(static_cast<unsigned char>(expr[pos])) != 0) {
+                ++pos;
+            }
+        };
+
+        std::function<std::int64_t()> parse_add;
+        std::function<std::int64_t()> parse_mul;
+        std::function<std::int64_t()> parse_unary;
+        std::function<std::int64_t()> parse_primary;
+
+        parse_primary = [&]() -> std::int64_t {
+            skip_ws();
+            if (pos >= expr.size()) {
+                throw_error(loc, "unexpected end of math expression");
+            }
+            if (expr[pos] == '(') {
+                ++pos;
+                const std::int64_t val = parse_add();
+                skip_ws();
+                if (pos >= expr.size() || expr[pos] != ')') {
+                    throw_error(loc, "unterminated '(' in math expression");
+                }
+                ++pos;
+                return val;
+            }
+            const std::size_t start = pos;
+            int base = 10;
+            if (pos + 1 < expr.size() && expr[pos] == '0' && (expr[pos + 1] == 'x' || expr[pos + 1] == 'X')) {
+                base = 16;
+                pos += 2;
+                while (pos < expr.size() && std::isxdigit(static_cast<unsigned char>(expr[pos])) != 0) {
+                    ++pos;
+                }
+            } else {
+                while (pos < expr.size() && std::isdigit(static_cast<unsigned char>(expr[pos])) != 0) {
+                    ++pos;
+                }
+            }
+            if (pos == start || (base == 16 && pos == start + 2)) {
+                throw_error(loc, "invalid token in math expression '" + std::string(expr) + "'");
+            }
+            const std::string tok(expr.substr(start, pos - start));
+            return std::stoll(tok, nullptr, base);
+        };
+
+        parse_unary = [&]() -> std::int64_t {
+            skip_ws();
+            if (pos < expr.size() && expr[pos] == '+') {
+                ++pos;
+                return parse_unary();
+            }
+            if (pos < expr.size() && expr[pos] == '-') {
+                ++pos;
+                return -parse_unary();
+            }
+            return parse_primary();
+        };
+
+        parse_mul = [&]() -> std::int64_t {
+            std::int64_t lhs = parse_unary();
+            while (true) {
+                skip_ws();
+                if (pos >= expr.size() || (expr[pos] != '*' && expr[pos] != '/' && expr[pos] != '%')) {
+                    break;
+                }
+                const char op = expr[pos++];
+                const std::int64_t rhs = parse_unary();
+                if ((op == '/' || op == '%') && rhs == 0) {
+                    throw_error(loc, "division by zero in math expression");
+                }
+                if (op == '*') {
+                    lhs *= rhs;
+                } else if (op == '/') {
+                    lhs /= rhs;
+                } else {
+                    lhs %= rhs;
+                }
+            }
+            return lhs;
+        };
+
+        parse_add = [&]() -> std::int64_t {
+            std::int64_t lhs = parse_mul();
+            while (true) {
+                skip_ws();
+                if (pos >= expr.size() || (expr[pos] != '+' && expr[pos] != '-')) {
+                    break;
+                }
+                const char op = expr[pos++];
+                const std::int64_t rhs = parse_mul();
+                lhs = (op == '+') ? (lhs + rhs) : (lhs - rhs);
+            }
+            return lhs;
+        };
+
+        const std::int64_t value = parse_add();
+        skip_ws();
+        if (pos != expr.size()) {
+            throw_error(loc, "unexpected trailing text in math expression '" + std::string(expr) + "'");
+        }
+        return value;
+    }
+
     /// @brief Evaluate whether a `CMake` value string represents boolean truth.
     /// @param value Input value string.
     /// @return `true` when the value denotes truth.
@@ -539,6 +814,13 @@ public:
                     const double dl = std::strtod(lhs.c_str(), &end_l);
                     const double dr = std::strtod(rhs.c_str(), &end_r);
                     return end_l != nullptr && *end_l == '\0' && end_r != nullptr && *end_r == '\0' && !lhs.empty() && !rhs.empty() && dl == dr;
+                }
+                if (op == "MATCHES") {
+                    const std::string lhs = resolve_value(args[pos]);
+                    const std::string rhs = resolve_value(args[pos + 2]);
+                    pos += 3;
+                    const std::regex re(rhs);
+                    return std::regex_search(lhs, re);
                 }
             }
             return eval_atom(args[pos++]);

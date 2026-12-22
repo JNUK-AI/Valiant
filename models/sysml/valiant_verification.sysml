@@ -1,5 +1,5 @@
 package ValiantVerification {
-    doc /* Machine-readable verification traces linking REQ-VL-001 through REQ-VL-024 to artefacts. */
+    doc /* Machine-readable verification traces linking REQ-VL-001 through REQ-VL-026 to artefacts. */
     private import VanguardNormative::*;
 
     verification def VerifyVC01ParsingCompleteness {
@@ -426,6 +426,42 @@ package ValiantVerification {
             targetPhase = "Phase 2";
             component = "include/valiant/model/project_model.hpp";
             smtProof = "verification/smt/REQ-VL-024.py";
+            bmcProof = "";
+            tlaModel = "verification/tla/ValiantPipeline.tla";
+            runtimeTest = "tests/host/test_phase2_model.cpp";
+            testCategories = "unit,coverage,resilience";
+            testTargets = "unit_phase2_model,coverage_cpp,resilience_faults";
+        }
+    }
+
+    verification def VerifyVC25StringAndMathEvaluation {
+        doc /* Traces fail-closed evaluation of string commands, integer math expressions, and script mode. */
+        @VerificationTrace {
+            requirementId = "REQ-VL-025";
+            proofScope = "REQ-VL-025: Division by zero and invalid string or script inputs fail closed.";
+            subsystem = "ProjectModel";
+            status = "verified";
+            targetPhase = "Phase 2";
+            component = "include/valiant/model/script_evaluator.hpp, include/valiant/model/project_model.hpp";
+            smtProof = "verification/smt/REQ-VL-025.py";
+            bmcProof = "";
+            tlaModel = "verification/tla/ValiantPipeline.tla";
+            runtimeTest = "tests/host/test_phase2_model.cpp";
+            testCategories = "unit,coverage,resilience";
+            testTargets = "unit_phase2_model,coverage_cpp,resilience_faults";
+        }
+    }
+
+    verification def VerifyVC26SubdirectoryAndSourceProperties {
+        doc /* Traces bounded subdirectory evaluation, options, compile features, and source file properties. */
+        @VerificationTrace {
+            requirementId = "REQ-VL-026";
+            proofScope = "REQ-VL-026: Subdirectory nesting stays bounded and source compile options map to valid sources.";
+            subsystem = "ProjectModel";
+            status = "verified";
+            targetPhase = "Phase 2";
+            component = "include/valiant/model/project_model.hpp";
+            smtProof = "verification/smt/REQ-VL-026.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
             runtimeTest = "tests/host/test_phase2_model.cpp";
