@@ -1,3 +1,5 @@
+![HMS Valiant (1915) banner](docs/assets/valiant-banner.webp)
+
 # Valiant
 
 **Valiant** is a formally verified C++23 build system for `POSIX.1-2024`. It reads a `CMakeLists.txt` subset and generates portable `POSIX.1-2024` Makefiles.
