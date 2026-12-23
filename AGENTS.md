@@ -51,7 +51,7 @@ All 26 requirements map one-to-one to verification conditions `VC-1` through `VC
 Run these checks before completing any change:
 
 ```bash
-# Initialize the Vanguard submodule (git@github.com:JNUK-AI/Vanguard.git)
+# Initialize the Vanguard submodule (https://github.com/JNUK-AI/Vanguard.git)
 git submodule update --init --recursive
 
 # Validate SysML v2 models with syster (staged with VanguardNormative)

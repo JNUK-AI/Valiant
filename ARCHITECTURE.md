@@ -61,7 +61,7 @@ Valiant builds itself without `CMake` or `CTest` using a two-stage `POSIX.1-2024
 | `verification/` | `toolchain.lock`, `TCB.md`, per-requirement `Z3` `SMT` scripts, and `ValiantPipeline.tla`. |
 | `tests/host/` | GoogleTest unit tests, property-based tests, live `make` builds, out-of-source tests, and `CMake` equivalence tests. |
 | `fuzz/` | `libFuzzer` harness (`parser_fuzz.cpp`) compiled with `ASan` and `UBSan`. |
-| `tools/vanguard/` | Vanguard Git submodule (`git@github.com:JNUK-AI/Vanguard.git`) providing formal verification and quality gates. |
+| `tools/vanguard/` | Vanguard Git submodule (`https://github.com/JNUK-AI/Vanguard.git`) providing formal verification and quality gates. |
 
 ## `SysML` v2 Package Map
 
