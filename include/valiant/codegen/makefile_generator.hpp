@@ -34,8 +34,8 @@ public:
     std::string generate(const model::Project& project, const std::filesystem::path& source_dir = ".",
         const std::filesystem::path& build_dir = ".") const
     {
-        const std::filesystem::path abs_src = std::filesystem::weakly_canonical(source_dir);
-        const std::filesystem::path abs_build = std::filesystem::weakly_canonical(build_dir);
+        const std::filesystem::path abs_src = std::filesystem::weakly_canonical(source_dir).lexically_normal();
+        const std::filesystem::path abs_build = std::filesystem::weakly_canonical(build_dir).lexically_normal();
         std::filesystem::path src_from_build = std::filesystem::relative(abs_src, abs_build);
         if (src_from_build == ".") {
             src_from_build.clear();
@@ -85,25 +85,45 @@ public:
         }
     }
 
-    /// @brief Map a target name and relative source path to a `build/` object path.
+    /// @brief Encode one path segment so parent hops and `__`-prefixed names stay distinct.
+    /// @param seg Normalised single path segment.
+    /// @return Collision-free encoded segment string.
+    /// @satisfies REQ-VL-016
+    static std::string encode_object_segment(const std::string& seg)
+    {
+        if (seg == "..") {
+            return "__up__";
+        }
+        if (seg.starts_with("__")) {
+            return "_" + seg;
+        }
+        return seg;
+    }
+
+    /// @brief Map a target name and source path to a collision-free `build/` object path.
     /// @param target_name Target identifier.
-    /// @param source_path Relative source file path.
+    /// @param source_path Source file path (relative or absolute).
     /// @return Object file path contained strictly under `build/<target>/`.
     /// @satisfies REQ-VL-016
     static std::string object_path_for(std::string_view target_name, std::string_view source_path)
     {
         const std::filesystem::path norm = std::filesystem::path(source_path).lexically_normal();
         std::filesystem::path sanitized;
+        if (norm.is_absolute()) {
+            sanitized /= "__abs__";
+            if (norm.has_root_name() && !norm.root_name().empty()) {
+                sanitized /= ("__root_" + macro_prefix(norm.root_name().string()));
+            }
+        }
         for (const std::filesystem::path& part : norm) {
-            const std::string s = part.string();
-            if (s.empty() || s == "." || part == norm.root_name() || part == norm.root_directory()) {
+            if (part == norm.root_name() || part == norm.root_directory()) {
                 continue;
             }
-            if (s == "..") {
-                sanitized /= "__up__";
-            } else {
-                sanitized /= part;
+            const std::string s = part.generic_string();
+            if (s.empty() || s == ".") {
+                continue;
             }
+            sanitized /= encode_object_segment(s);
         }
         sanitized += ".o";
         return (std::filesystem::path("build") / macro_prefix(target_name) / sanitized).generic_string();
@@ -237,19 +257,75 @@ private:
         }
     }
 
+    /// @brief Return true when a path contains any `.` or `..` segment.
+    /// @param p Path object to inspect component by component.
+    /// @return `true` when any component equals `.` or `..`.
+    /// @satisfies REQ-VL-016
+    static bool has_dot_or_parent_segment(const std::filesystem::path& p) noexcept
+    {
+        for (const std::filesystem::path& part : p) {
+            const std::string seg = part.generic_string();
+            if (seg == "." || seg == "..") {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// @brief Return true when a normalised path stays strictly contained inside `build_dir`.
     /// @param norm Normalised path string to verify.
-    /// @return `true` when relative and free of parent-directory escapes.
+    /// @return `true` when relative and free of `.`, `..`, and reserved prefixes.
     /// @satisfies REQ-VL-016
     static bool is_contained_rel_path(std::string_view norm) noexcept
     {
-        if (norm.empty() || norm == "." || norm == ".." || norm == "Makefile" || norm == "build") {
+        if (norm.empty() || norm.starts_with('/') || norm.ends_with('/')) {
             return false;
         }
-        if (norm.starts_with("../") || norm.starts_with('/')) {
+        const std::filesystem::path p(norm);
+        if (p.is_absolute() || p.has_root_name() || p.has_root_directory()) {
             return false;
         }
-        return !std::filesystem::path(norm).is_absolute();
+        if (has_dot_or_parent_segment(p)) {
+            return false;
+        }
+        return norm != "Makefile" && norm != "build" && !norm.starts_with("build/");
+    }
+
+    /// @brief Validate names, artefacts, tokens, and object uniqueness for one target.
+    /// @param project `Project` model under generation.
+    /// @param target Target descriptor to verify.
+    /// @param paths Source and build directory path bundle.
+    /// @satisfies REQ-VL-016
+    static void validate_single_target_paths(
+        const model::Project& project, const model::Target& target, const EmitPaths& paths)
+    {
+        if (!model::ProjectModelBuilder::is_valid_target_name(target.name)) {
+            throw std::runtime_error(target.loc.file + ":" + std::to_string(target.loc.line) + ":"
+                + std::to_string(target.loc.column) + ": invalid or reserved target name '" + target.name + "'");
+        }
+        const std::string art = artifact_name(target);
+        if (!is_contained_rel_path(art) || art.find('/') != std::string::npos) {
+            throw std::runtime_error(target.loc.file + ":" + std::to_string(target.loc.line) + ":"
+                + std::to_string(target.loc.column) + ": artefact escapes build directory: '" + art + "'");
+        }
+        validate_make_token(target.loc, art, "artefact");
+        std::unordered_set<std::string> seen_objects;
+        for (const std::string& src : target.sources) {
+            validate_make_token(target.loc, rebase_path(src, paths.src_from_build), "source");
+            const std::string obj = object_path_for(target.name, src);
+            validate_make_token(target.loc, obj, "object");
+            if (!seen_objects.insert(obj).second) {
+                throw std::runtime_error(target.loc.file + ":" + std::to_string(target.loc.line) + ":"
+                    + std::to_string(target.loc.column) + ": duplicate object path '" + obj + "' in target '"
+                    + target.name + "'");
+            }
+        }
+        for (const std::string& inc : collect_target_includes(project, target, paths.src_from_build)) {
+            validate_make_token(target.loc, inc, "include directory");
+        }
+        for (const std::string& hdr : target.header_deps) {
+            validate_make_token(target.loc, normalize_make_path(hdr, project, paths), "header dependency");
+        }
     }
 
     /// @brief Validate all target names, artefacts, and rule paths before emission.
@@ -261,26 +337,7 @@ private:
         const model::Project& project, const std::vector<const model::Target*>& targets, const EmitPaths& paths)
     {
         for (const model::Target* target : targets) {
-            if (!model::ProjectModelBuilder::is_valid_target_name(target->name)) {
-                throw std::runtime_error(target->loc.file + ":" + std::to_string(target->loc.line) + ":"
-                    + std::to_string(target->loc.column) + ": invalid or reserved target name '" + target->name + "'");
-            }
-            const std::string art = artifact_name(*target);
-            if (!is_contained_rel_path(art) || art.find('/') != std::string::npos) {
-                throw std::runtime_error(target->loc.file + ":" + std::to_string(target->loc.line) + ":"
-                    + std::to_string(target->loc.column) + ": artefact escapes build directory: '" + art + "'");
-            }
-            validate_make_token(target->loc, art, "artefact");
-            for (const std::string& src : target->sources) {
-                validate_make_token(target->loc, rebase_path(src, paths.src_from_build), "source");
-                validate_make_token(target->loc, object_path_for(target->name, src), "object");
-            }
-            for (const std::string& inc : collect_target_includes(project, *target, paths.src_from_build)) {
-                validate_make_token(target->loc, inc, "include directory");
-            }
-            for (const std::string& hdr : target->header_deps) {
-                validate_make_token(target->loc, normalize_make_path(hdr, project, paths), "header dependency");
-            }
+            validate_single_target_paths(project, *target, paths);
         }
         validate_custom_paths(project, paths);
     }
@@ -353,7 +410,7 @@ private:
     /// @satisfies REQ-VL-016
     static std::string rebase_path(std::string_view rel_path, const std::filesystem::path& src_from_build)
     {
-        std::filesystem::path p(rel_path);
+        const std::filesystem::path p = std::filesystem::path(rel_path).lexically_normal();
         if (p.is_absolute() || src_from_build.empty()) {
             return p.generic_string();
         }
@@ -377,18 +434,18 @@ private:
         if (const model::Target* target = project.find_target(raw_path)) {
             return artifact_name(*target);
         }
-        const std::filesystem::path p(raw_path);
+        const std::filesystem::path p = std::filesystem::path(raw_path).lexically_normal();
         if (p.is_absolute()) {
-            const std::filesystem::path rel_build = p.lexically_relative(paths.abs_build);
-            if (!rel_build.empty() && !rel_build.generic_string().starts_with("..")) {
+            const std::filesystem::path rel_build = p.lexically_relative(paths.abs_build).lexically_normal();
+            if (!rel_build.empty() && rel_build != "." && !has_dot_or_parent_segment(rel_build)) {
                 return rel_build.generic_string();
             }
-            const std::filesystem::path rel_src = p.lexically_relative(paths.abs_src);
-            if (!rel_src.empty() && !rel_src.generic_string().starts_with("..")) {
+            const std::filesystem::path rel_src = p.lexically_relative(paths.abs_src).lexically_normal();
+            if (!rel_src.empty() && rel_src != "." && !has_dot_or_parent_segment(rel_src)) {
                 return rebase_path(rel_src.generic_string(), paths.src_from_build);
             }
         }
-        return p.lexically_normal().generic_string();
+        return p.generic_string();
     }
 
     /// @brief Format a command token vector as a single `POSIX` shell recipe line.
@@ -800,6 +857,38 @@ private:
         out << "\n";
     }
 
+    /// @brief Return true when the project declares any multi-output custom command.
+    /// @param project `Project` model to inspect.
+    /// @return `true` when at least one custom command has multiple outputs.
+    /// @satisfies REQ-VL-022
+    static bool has_multi_output_custom_command(const model::Project& project) noexcept
+    {
+        for (const model::CustomCommand& cc : project.custom_commands) {
+            if (cc.outputs.size() > 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// @brief Emit a `POSIX.1-2024` `!=` probe that triggers `.valiant_force` on missing outputs.
+    /// @param out Output stream.
+    /// @param force_var Macro name assigned `.valiant_force` when any output is absent.
+    /// @param norm_outputs Normalised output paths checked with `test -e`.
+    /// @satisfies REQ-VL-022
+    static void emit_stamp_force_probe(
+        std::ostringstream& out, const std::string& force_var, const std::vector<std::string>& norm_outputs)
+    {
+        out << force_var << " != (";
+        for (std::size_t i = 0; i < norm_outputs.size(); ++i) {
+            if (i > 0) {
+                out << " && ";
+            }
+            out << "test -e " << shell_quote(norm_outputs[i]);
+        }
+        out << ") || printf '.valiant_force'\n";
+    }
+
     /// @brief Emit a stamp-guarded rule so multi-output custom commands run once.
     /// @param out Output stream.
     /// @param cc Custom command model record.
@@ -811,6 +900,7 @@ private:
         const model::Project& project, const EmitPaths& paths)
     {
         const std::string stamp = "build/.stamps/cc_" + std::to_string(index) + ".stamp";
+        const std::string force_var = "VALIANT_CC_" + std::to_string(index) + "_FORCE";
         std::vector<std::string> norm_outputs;
         std::vector<std::string> parent_dirs;
         std::unordered_set<std::string> seen_dirs;
@@ -822,11 +912,12 @@ private:
                 parent_dirs.push_back(dir);
             }
         }
+        emit_stamp_force_probe(out, force_var, norm_outputs);
         out << stamp << ":";
         for (const std::string& dep : cc.depends) {
             out << " " << normalize_make_path(dep, project, paths);
         }
-        out << "\n\t@mkdir -p $(@D)";
+        out << " $(" << force_var << ")\n\t@mkdir -p $(@D)";
         for (const std::string& dir : parent_dirs) {
             out << " " << shell_quote(dir);
         }
@@ -927,12 +1018,20 @@ private:
         }
         out << "\n\n";
 
+        const bool need_force = has_multi_output_custom_command(project);
+        if (need_force) {
+            out << ".valiant_force:\n\n";
+        }
+
         out << ".PHONY: all clean";
         for (const model::CustomTarget& ct : project.custom_targets) {
             out << " " << ct.name;
         }
         if (project.testing_enabled && !project.tests.empty()) {
             out << " test";
+        }
+        if (need_force) {
+            out << " .valiant_force";
         }
         out << "\n";
     }

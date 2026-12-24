@@ -2,6 +2,7 @@
 #include "valiant/model/project_model.hpp"
 #include "valiant/parser/parser.hpp"
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -522,33 +523,62 @@ TEST(Phase3Makefile, BuildsSubdirectoryScriptModeAndSourceCompileOptions)
 
 TEST(Phase3Makefile, BuildsSameStemMixedLanguageSourcesAndDistinctTargetNames)
 {
-    TempBuildWorkspace ws("collisions");
-    ws.write_file("src/foo.c", "int c_foo(void) { return 20; }\n");
-    ws.write_file(
-        "src/foo.cpp", "extern \"C\" int c_foo(void);\nextern \"C\" int cxx_foo() { return c_foo() + 22; }\n");
-    ws.write_file("src/main.c", "extern int cxx_foo(void);\nint main(void) { return cxx_foo() == 42 ? 0 : 1; }\n");
+    EXPECT_NE(valiant::codegen::MakefileGenerator::object_path_for("app", "/tmp/foo.c"),
+        valiant::codegen::MakefileGenerator::object_path_for("app", "tmp/foo.c"));
+    EXPECT_NE(valiant::codegen::MakefileGenerator::object_path_for("app", "/tmp/foo.c"),
+        valiant::codegen::MakefileGenerator::object_path_for("app", "__abs__/tmp/foo.c"));
+    EXPECT_NE(valiant::codegen::MakefileGenerator::object_path_for("app", "../foo.c"),
+        valiant::codegen::MakefileGenerator::object_path_for("app", "__up__/foo.c"));
+    EXPECT_EQ(valiant::codegen::MakefileGenerator::object_path_for("app", "../ext_up/foo.c"),
+        "build/app/__up__/ext_up/foo.c.o");
 
+    TempBuildWorkspace ws("collisions");
+    const std::filesystem::path proj_dir = ws.path() / "proj";
+    const std::filesystem::path abs_dir = ws.path() / "external/tmp";
+    ws.write_file("proj/src/foo.c", "int c_foo(void) { return 10; }\n");
+    ws.write_file("proj/src/foo.cpp",
+        "extern \"C\" int c_foo(void);\n"
+        "extern \"C\" int c_rel_tmp(void);\n"
+        "extern \"C\" int c_abs_tmp(void);\n"
+        "extern \"C\" int c_lit_up(void);\n"
+        "extern \"C\" int c_parent_up(void);\n"
+        "extern \"C\" int cxx_foo() { return c_foo() + c_rel_tmp() + c_abs_tmp() + c_lit_up() + c_parent_up(); }\n");
+    ws.write_file("proj/tmp/foo.c", "int c_rel_tmp(void) { return 5; }\n");
+    ws.write_file("external/tmp/foo.c", "int c_abs_tmp(void) { return 7; }\n");
+    ws.write_file("proj/__up__/foo.c", "int c_lit_up(void) { return 9; }\n");
+    ws.write_file("ext_up/foo.c", "int c_parent_up(void) { return 11; }\n");
+    ws.write_file("proj/src/main.c", "extern int cxx_foo(void);\nint main(void) { return cxx_foo() == 42 ? 0 : 1; }\n");
+
+    const std::string abs_src = (abs_dir / "foo.c").generic_string();
     const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
                               "project(Collisions LANGUAGES C CXX)\n"
-                              "add_library(a-b STATIC src/foo.c src/foo.cpp)\n"
-                              "add_executable(a_b src/main.c)\n"
-                              "target_link_libraries(a_b PRIVATE a-b)\n";
+                              "add_library(a-b STATIC src/foo.c src/foo.cpp tmp/foo.c \""
+        + abs_src
+        + "\" __up__/foo.c ../ext_up/foo.c)\n"
+          "add_executable(a_b src/main.c)\n"
+          "target_link_libraries(a_b PRIVATE a-b)\n";
 
-    valiant::model::ProjectModelBuilder builder(ws.path());
+    valiant::model::ProjectModelBuilder builder(proj_dir);
     valiant::codegen::MakefileGenerator gen;
     const std::string makefile
-        = gen.generate(builder.build(valiant::parser::Parser(cmake, "CMakeLists.txt").parse()), ws.path(), ws.path());
-    ws.write_file("Makefile", makefile);
+        = gen.generate(builder.build(valiant::parser::Parser(cmake, "CMakeLists.txt").parse()), proj_dir, proj_dir);
+    ws.write_file("proj/Makefile", makefile);
 
-    EXPECT_NE(makefile.find("a_db_OBJECTS :::= build/a_db/src/foo.c.o build/a_db/src/foo.cpp.o"), std::string::npos);
+    EXPECT_NE(makefile.find("a_db_OBJECTS :::="), std::string::npos);
+    EXPECT_NE(makefile.find("build/a_db/src/foo.c.o"), std::string::npos);
+    EXPECT_NE(makefile.find("build/a_db/src/foo.cpp.o"), std::string::npos);
+    EXPECT_NE(makefile.find("build/a_db/tmp/foo.c.o"), std::string::npos);
+    EXPECT_NE(makefile.find("build/a_db/__abs__/"), std::string::npos);
+    EXPECT_NE(makefile.find("build/a_db/___up__/foo.c.o"), std::string::npos);
+    EXPECT_NE(makefile.find("ext_up/foo.c.o"), std::string::npos);
     EXPECT_NE(makefile.find("a__b_OBJECTS :::= build/a__b/src/main.c.o"), std::string::npos);
 
-    EXPECT_EQ(std::system(("make -C \"" + ws.path().string() + "\" -n >/dev/null").c_str()), 0);
-    EXPECT_EQ(std::system(("CCACHE_DISABLE=1 make -C \"" + ws.path().string() + "\" >/dev/null").c_str()), 0);
-    EXPECT_EQ(std::system(("\"" + (ws.path() / "a_b").string() + "\"").c_str()), 0);
-    EXPECT_EQ(std::system(("make -C \"" + ws.path().string() + "\" clean >/dev/null").c_str()), 0);
-    EXPECT_FALSE(std::filesystem::exists(ws.path() / "a_b"));
-    EXPECT_FALSE(std::filesystem::exists(ws.path() / "liba-b.a"));
+    EXPECT_EQ(std::system(("make -C \"" + proj_dir.string() + "\" -n >/dev/null").c_str()), 0);
+    EXPECT_EQ(std::system(("CCACHE_DISABLE=1 make -C \"" + proj_dir.string() + "\" >/dev/null").c_str()), 0);
+    EXPECT_EQ(std::system(("\"" + (proj_dir / "a_b").string() + "\"").c_str()), 0);
+    EXPECT_EQ(std::system(("make -C \"" + proj_dir.string() + "\" clean >/dev/null").c_str()), 0);
+    EXPECT_FALSE(std::filesystem::exists(proj_dir / "a_b"));
+    EXPECT_FALSE(std::filesystem::exists(proj_dir / "liba-b.a"));
 }
 
 TEST(Phase3Makefile, RejectsEscapingArtefactsAndUnsafeMakePaths)
@@ -568,7 +598,20 @@ TEST(Phase3Makefile, RejectsEscapingArtefactsAndUnsafeMakePaths)
         EXPECT_THROW(gen.generate(proj, ws.path(), ws.path()), std::runtime_error) << bad_name;
     }
 
-    for (const std::string bad_out : { "../escape.txt", "/tmp/escape.txt", "gen/bad space.txt", "gen/a$b.txt" }) {
+    const std::filesystem::path oos_src = ws.path() / "sub_src";
+    const std::filesystem::path oos_bld = oos_src / "bld";
+    std::filesystem::create_directories(oos_bld);
+
+    for (const std::string& bad_out : std::vector<std::string> {
+             "../escape.txt",
+             "gen/../../escape.txt",
+             (ws.path() / "gen/../../escape.txt").generic_string(),
+             "/tmp/escape.txt",
+             "Makefile",
+             "build/sneaky.txt",
+             "gen/bad space.txt",
+             "gen/a$b.txt",
+         }) {
         valiant::model::Project proj;
         valiant::model::CustomCommand cc;
         cc.outputs.push_back(bad_out);
@@ -576,6 +619,16 @@ TEST(Phase3Makefile, RejectsEscapingArtefactsAndUnsafeMakePaths)
         cc.loc = loc;
         proj.custom_commands.push_back(cc);
         EXPECT_THROW(gen.generate(proj, ws.path(), ws.path()), std::runtime_error) << bad_out;
+    }
+
+    {
+        valiant::model::Project proj;
+        valiant::model::CustomCommand cc;
+        cc.outputs.push_back((oos_bld / "gen/../../escape.txt").generic_string());
+        cc.commands.push_back({ "echo", "hi" });
+        cc.loc = loc;
+        proj.custom_commands.push_back(cc);
+        EXPECT_THROW(gen.generate(proj, oos_src, oos_bld), std::runtime_error);
     }
 
     for (const std::string bad_path : { "src/bad space.cpp", "inc/$var", "inc/a#b", "inc/a:b" }) {
@@ -588,6 +641,17 @@ TEST(Phase3Makefile, RejectsEscapingArtefactsAndUnsafeMakePaths)
         proj.targets.push_back(t);
         EXPECT_THROW(gen.generate(proj, ws.path(), ws.path()), std::runtime_error) << bad_path;
     }
+
+    {
+        valiant::model::Project proj;
+        valiant::model::Target t;
+        t.name = "dup_obj_app";
+        t.type = valiant::model::TargetType::Executable;
+        t.sources = { "src/dup.cpp", "./src/dup.cpp" };
+        t.loc = loc;
+        proj.targets.push_back(t);
+        EXPECT_THROW(gen.generate(proj, ws.path(), ws.path()), std::runtime_error);
+    }
 }
 
 TEST(Phase3Makefile, BuildsMultiOutputCustomCommandOnceAndHonoursCliDefines)
@@ -598,6 +662,7 @@ TEST(Phase3Makefile, BuildsMultiOutputCustomCommandOnceAndHonoursCliDefines)
     std::filesystem::create_directories(src_dir / "src");
     std::filesystem::create_directories(bld_dir);
 
+    ws.write_file("src_dir/spec.in", "v1\n");
     ws.write_file("src_dir/src/main.cpp",
         "#include \"a.hpp\"\n"
         "#include \"b.hpp\"\n"
@@ -613,6 +678,7 @@ TEST(Phase3Makefile, BuildsMultiOutputCustomCommandOnceAndHonoursCliDefines)
         "    OUTPUT \"${CMAKE_CURRENT_BINARY_DIR}/gen/a.hpp\" \"${CMAKE_CURRENT_BINARY_DIR}/gen/b.hpp\"\n"
         "    COMMAND sh -c \"echo run >> count.log && echo '#define VA 20' > gen/a.hpp && "
         "echo '#define VB 22' > gen/b.hpp\"\n"
+        "    DEPENDS \"${CMAKE_CURRENT_SOURCE_DIR}/spec.in\"\n"
         "    WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}\"\n"
         "    COMMENT \"Generating paired headers\"\n"
         "    VERBATIM\n"
@@ -634,6 +700,7 @@ TEST(Phase3Makefile, BuildsMultiOutputCustomCommandOnceAndHonoursCliDefines)
     ASSERT_EQ(std::system(cfg_cmd.c_str()), 0);
 
     const std::filesystem::path count_log = bld_dir / "count.log";
+    const std::filesystem::path stamp_file = bld_dir / "build/.stamps/cc_0.stamp";
     EXPECT_EQ(std::system(("make -C \"" + bld_dir.string() + "\" -n >/dev/null").c_str()), 0);
     EXPECT_FALSE(std::filesystem::exists(count_log));
 
@@ -655,6 +722,25 @@ TEST(Phase3Makefile, BuildsMultiOutputCustomCommandOnceAndHonoursCliDefines)
 
     EXPECT_EQ(std::system(("CCACHE_DISABLE=1 make -C \"" + bld_dir.string() + "\" >/dev/null").c_str()), 0);
     EXPECT_EQ(count_lines(), 1U);
+
+    // Deleting a stamped output must regenerate via a single invocation.
+    ASSERT_TRUE(std::filesystem::exists(stamp_file));
+    std::filesystem::remove(bld_dir / "gen/b.hpp");
+    EXPECT_EQ(std::system(("CCACHE_DISABLE=1 make -C \"" + bld_dir.string() + "\" -j4 >/dev/null").c_str()), 0);
+    EXPECT_TRUE(std::filesystem::exists(bld_dir / "gen/b.hpp"));
+    EXPECT_EQ(std::system(("\"" + (bld_dir / "multi_app").string() + "\"").c_str()), 0);
+    EXPECT_EQ(count_lines(), 2U);
+
+    EXPECT_EQ(std::system(("CCACHE_DISABLE=1 make -C \"" + bld_dir.string() + "\" >/dev/null").c_str()), 0);
+    EXPECT_EQ(count_lines(), 2U);
+
+    // Updating a dependency must re-run the stamped custom command once.
+    ws.write_file("src_dir/spec.in", "v2\n");
+    std::filesystem::last_write_time(
+        stamp_file, std::filesystem::last_write_time(src_dir / "spec.in") - std::chrono::seconds(2));
+    EXPECT_EQ(std::system(("CCACHE_DISABLE=1 make -C \"" + bld_dir.string() + "\" -j4 >/dev/null").c_str()), 0);
+    EXPECT_EQ(std::system(("\"" + (bld_dir / "multi_app").string() + "\"").c_str()), 0);
+    EXPECT_EQ(count_lines(), 3U);
 
     EXPECT_EQ(std::system(("make -C \"" + bld_dir.string() + "\" clean >/dev/null").c_str()), 0);
     EXPECT_FALSE(std::filesystem::exists(bld_dir / "gen/a.hpp"));
