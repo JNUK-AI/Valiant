@@ -36,17 +36,14 @@ struct ProcessResult {
 /// @satisfies REQ-VL-020
 class HostDiscovery {
 public:
-    /// @brief Locate an executable across hint directories and `PATH`.
-    /// @param names Candidate executable names.
+    /// @brief Collect deduplicated search directories from hints and `PATH`.
     /// @param hints Additional search directories checked before `PATH`.
-    /// @return First matching executable path, or `std::nullopt`.
+    /// @return Ordered candidate search directories.
     /// @satisfies REQ-VL-020
-    static std::optional<std::string> find_program(
-        const std::vector<std::string>& names,
-        const std::vector<std::string>& hints)
+    static std::vector<std::filesystem::path> collect_search_dirs(const std::vector<std::string>& hints)
     {
         std::vector<std::filesystem::path> dirs;
-        for (const auto& h : hints) {
+        for (const std::string& h : hints) {
             if (!h.empty()) {
                 dirs.emplace_back(h);
             }
@@ -66,8 +63,19 @@ public:
                 start = sep + 1;
             }
         }
+        return dirs;
+    }
 
-        for (const auto& name : names) {
+    /// @brief Locate an executable across hint directories and `PATH`.
+    /// @param names Candidate executable names.
+    /// @param hints Additional search directories checked before `PATH`.
+    /// @return First matching executable path, or `std::nullopt`.
+    /// @satisfies REQ-VL-020
+    static std::optional<std::string> find_program(
+        const std::vector<std::string>& names, const std::vector<std::string>& hints)
+    {
+        const std::vector<std::filesystem::path> dirs = collect_search_dirs(hints);
+        for (const std::string& name : names) {
             const std::filesystem::path np(name);
             if (np.is_absolute()) {
                 if (is_executable_file(np)) {
@@ -75,7 +83,7 @@ public:
                 }
                 continue;
             }
-            for (const auto& dir : dirs) {
+            for (const std::filesystem::path& dir : dirs) {
                 const std::filesystem::path candidate = dir / np;
                 if (is_executable_file(candidate)) {
                     return candidate.generic_string();
@@ -94,7 +102,7 @@ public:
         include_dirs.clear();
         const std::vector<std::string> inc_candidates { "/usr/include", "/usr/local/include" };
         std::optional<std::string> found_inc;
-        for (const auto& dir : inc_candidates) {
+        for (const std::string& dir : inc_candidates) {
             if (std::filesystem::exists(std::filesystem::path(dir) / "gtest" / "gtest.h")) {
                 found_inc = dir;
                 break;
@@ -112,7 +120,7 @@ public:
             "/usr/local/lib64",
             "/usr/local/lib",
         };
-        for (const auto& dir : lib_candidates) {
+        for (const std::string& dir : lib_candidates) {
             const std::filesystem::path base(dir);
             if (std::filesystem::exists(base / "libgtest.a") || std::filesystem::exists(base / "libgtest.so")) {
                 include_dirs.push_back(*found_inc);
@@ -129,12 +137,8 @@ public:
     /// @param at_only True to substitute only `@VAR@` placeholders.
     /// @param loc Source location for error diagnostics.
     /// @satisfies REQ-VL-020
-    static void configure_file(
-        const std::filesystem::path& input,
-        const std::filesystem::path& output,
-        const ScriptState& state,
-        bool at_only,
-        const ast::SourceLocation& loc)
+    static void configure_file(const std::filesystem::path& input, const std::filesystem::path& output,
+        const ScriptState& state, bool at_only, const ast::SourceLocation& loc)
     {
         std::ifstream ifs(input, std::ios::in | std::ios::binary);
         if (!ifs) {
@@ -176,10 +180,8 @@ public:
     /// @param loc Source location for error diagnostics.
     /// @return Captured exit code, stdout, and stderr.
     /// @satisfies REQ-VL-020
-    static ProcessResult execute_process(
-        const std::vector<std::string>& command,
-        const std::optional<std::filesystem::path>& working_dir,
-        const ast::SourceLocation& loc)
+    static ProcessResult execute_process(const std::vector<std::string>& command,
+        const std::optional<std::filesystem::path>& working_dir, const ast::SourceLocation& loc)
     {
         if (command.empty() || command[0].empty()) {
             throw_error(loc, "execute_process requires a non-empty COMMAND");
@@ -188,48 +190,20 @@ public:
         int out_pipe[2] { -1, -1 };
         int err_pipe[2] { -1, -1 };
         if (::pipe(out_pipe) != 0 || ::pipe(err_pipe) != 0) {
-            if (out_pipe[0] >= 0) {
-                ::close(out_pipe[0]);
-                ::close(out_pipe[1]);
-            }
-            if (err_pipe[0] >= 0) {
-                ::close(err_pipe[0]);
-                ::close(err_pipe[1]);
-            }
+            close_pipe_pair(out_pipe);
+            close_pipe_pair(err_pipe);
             throw_error(loc, "execute_process failed to create pipes");
         }
 
         const pid_t pid = ::fork();
         if (pid < 0) {
-            ::close(out_pipe[0]);
-            ::close(out_pipe[1]);
-            ::close(err_pipe[0]);
-            ::close(err_pipe[1]);
+            close_pipe_pair(out_pipe);
+            close_pipe_pair(err_pipe);
             throw_error(loc, "execute_process failed to fork");
         }
 
         if (pid == 0) {
-            ::dup2(out_pipe[1], STDOUT_FILENO);
-            ::dup2(err_pipe[1], STDERR_FILENO);
-            ::close(out_pipe[0]);
-            ::close(out_pipe[1]);
-            ::close(err_pipe[0]);
-            ::close(err_pipe[1]);
-
-            if (working_dir.has_value() && !working_dir->empty()) {
-                if (::chdir(working_dir->c_str()) != 0) {
-                    _exit(127);
-                }
-            }
-
-            std::vector<char*> argv;
-            argv.reserve(command.size() + 1);
-            for (const auto& token : command) {
-                argv.push_back(const_cast<char*>(token.c_str()));
-            }
-            argv.push_back(nullptr);
-            ::execvp(argv[0], argv.data());
-            _exit(127);
+            exec_child_process(command, working_dir, out_pipe, err_pipe);
         }
 
         ::close(out_pipe[1]);
@@ -240,14 +214,7 @@ public:
         result.stderr_text = drain_fd(err_pipe[0]);
         ::close(out_pipe[0]);
         ::close(err_pipe[0]);
-
-        int status = 0;
-        while (::waitpid(pid, &status, 0) < 0) {
-            if (errno != EINTR) {
-                throw_error(loc, "execute_process failed waiting for child");
-            }
-        }
-        result.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+        result.exit_code = wait_for_child(pid, loc);
         return result;
     }
 
@@ -255,11 +222,9 @@ public:
     /// @param dirs Directory paths to create.
     /// @param loc Source location for error diagnostics.
     /// @satisfies REQ-VL-020
-    static void make_directories(
-        const std::vector<std::filesystem::path>& dirs,
-        const ast::SourceLocation& loc)
+    static void make_directories(const std::vector<std::filesystem::path>& dirs, const ast::SourceLocation& loc)
     {
-        for (const auto& dir : dirs) {
+        for (const std::filesystem::path& dir : dirs) {
             std::error_code ec;
             std::filesystem::create_directories(dir, ec);
             if (ec) {
@@ -290,9 +255,7 @@ public:
     /// @param loc Source location for error diagnostics.
     /// @satisfies REQ-VL-020
     static void write_file(
-        const std::filesystem::path& path,
-        const std::string& content,
-        const ast::SourceLocation& loc)
+        const std::filesystem::path& path, const std::string& content, const ast::SourceLocation& loc)
     {
         if (path.has_parent_path()) {
             std::error_code ec;
@@ -316,7 +279,7 @@ public:
     /// @satisfies REQ-VL-020
     static std::string system_processor()
     {
-        struct utsname info { };
+        struct utsname info {};
         if (::uname(&info) == 0 && info.machine[0] != '\0') {
             return std::string(info.machine);
         }
@@ -358,6 +321,73 @@ private:
         return out;
     }
 
+    /// @brief Close both ends of a pipe descriptor pair when open.
+    /// @param pipe_fds Two-element pipe descriptor array.
+    /// @satisfies REQ-VL-020
+    static void close_pipe_pair(int (&pipe_fds)[2]) noexcept
+    {
+        if (pipe_fds[0] >= 0) {
+            ::close(pipe_fds[0]);
+            ::close(pipe_fds[1]);
+        }
+    }
+
+    /// @brief Configure child stdio pipes and invoke `POSIX` `execvp`.
+    /// @param command Command vector where index zero is the executable.
+    /// @param working_dir Optional working directory override.
+    /// @param out_pipe Standard output pipe descriptors.
+    /// @param err_pipe Standard error pipe descriptors.
+    /// @satisfies REQ-VL-020
+    [[noreturn]] static void exec_child_process(const std::vector<std::string>& command,
+        const std::optional<std::filesystem::path>& working_dir, int (&out_pipe)[2], int (&err_pipe)[2]) noexcept
+    {
+        ::dup2(out_pipe[1], STDOUT_FILENO);
+        ::dup2(err_pipe[1], STDERR_FILENO);
+        close_pipe_pair(out_pipe);
+        close_pipe_pair(err_pipe);
+
+        if (working_dir.has_value() && !working_dir->empty()) {
+            if (::chdir(working_dir->c_str()) != 0) {
+                _exit(127);
+            }
+        }
+
+        std::vector<std::string> mutable_args = command;
+        std::vector<char*> argv;
+        argv.reserve(mutable_args.size() + 1);
+        for (std::string& token : mutable_args) {
+            argv.push_back(token.data());
+        }
+        argv.push_back(nullptr);
+        ::execvp(argv[0], argv.data());
+        _exit(127);
+    }
+
+    /// @brief Wait for a forked child process and decode its exit code.
+    /// @param pid Child process identifier.
+    /// @param loc Source location for error diagnostics.
+    /// @return Child exit status code.
+    /// @satisfies REQ-VL-020
+    static int wait_for_child(pid_t pid, const ast::SourceLocation& loc)
+    {
+        int status = 0;
+        while (::waitpid(pid, &status, 0) < 0) {
+            if (errno != EINTR) {
+                throw_error(loc, "execute_process failed waiting for child");
+            }
+        }
+        return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+    }
+
+    /// @brief Return whether `c` is valid inside an `@VAR@` identifier.
+    /// @param c Character to inspect.
+    /// @return `true` for ASCII alphanumeric characters or underscore.
+    /// @satisfies REQ-VL-020
+    static bool is_at_var_char(char c) noexcept
+    {
+        return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+    }
+
     /// @brief Substitute `@VAR@` tokens using active variable bindings.
     /// @param input Raw template text.
     /// @param state Active variable scope store.
@@ -371,7 +401,7 @@ private:
         while (i < input.size()) {
             if (input[i] == '@') {
                 std::size_t j = i + 1;
-                while (j < input.size() && ((input[j] >= 'a' && input[j] <= 'z') || (input[j] >= 'A' && input[j] <= 'Z') || (input[j] >= '0' && input[j] <= '9') || input[j] == '_')) {
+                while (j < input.size() && is_at_var_char(input[j])) {
                     ++j;
                 }
                 if (j > i + 1 && j < input.size() && input[j] == '@') {

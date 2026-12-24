@@ -194,6 +194,38 @@ private:
         }
     }
 
+    /// @brief Parse the identifier or quoted name of one `CMake` command.
+    /// @param cmd Command node receiving the parsed name.
+    /// @satisfies REQ-VL-001
+    void parse_command_name(ast::Command& cmd)
+    {
+        if (peek() == '"') {
+            const ast::QuotedArgument qname = parse_quoted_argument();
+            cmd.name = qname.value;
+            cmd.is_quoted_name = true;
+            return;
+        }
+        if (!is_ident_start(peek())) {
+            throw_error(cmd.loc, "expected command name");
+        }
+        while (!eof() && is_ident_cont(peek())) {
+            cmd.name.push_back(advance());
+        }
+    }
+
+    /// @brief Construct an unquoted parenthesis `Argument` token at `loc`.
+    /// @param text Parenthesis token text.
+    /// @param loc Source location of the token.
+    /// @return Constructed `Argument` node.
+    /// @satisfies REQ-VL-001
+    static ast::Argument make_paren_argument(std::string text, const ast::SourceLocation& loc)
+    {
+        ast::Argument arg;
+        arg.loc = loc;
+        arg.value = ast::UnquotedArgument { std::move(text), false, loc };
+        return arg;
+    }
+
     /// @brief Parse one `CMake` command invocation with its argument list.
     /// @return Parsed `Command` `AST` node.
     /// @satisfies REQ-VL-001
@@ -201,19 +233,7 @@ private:
     {
         ast::Command cmd;
         cmd.loc = current_location();
-
-        if (peek() == '"') {
-            const ast::QuotedArgument qname = parse_quoted_argument();
-            cmd.name = qname.value;
-            cmd.is_quoted_name = true;
-        } else {
-            if (!is_ident_start(peek())) {
-                throw_error(cmd.loc, "expected command name");
-            }
-            while (!eof() && is_ident_cont(peek())) {
-                cmd.name.push_back(advance());
-            }
-        }
+        parse_command_name(cmd);
 
         while (!eof() && is_hspace(peek())) {
             advance();
@@ -230,27 +250,20 @@ private:
                 throw_error(cmd.loc, "unterminated argument list for command '" + cmd.name + "'");
             }
             if (peek() == ')') {
+                const ast::SourceLocation loc = current_location();
+                advance();
                 if (paren_depth == 0) {
-                    advance();
                     break;
                 }
-                ast::SourceLocation loc = current_location();
-                advance();
                 --paren_depth;
-                ast::Argument arg;
-                arg.loc = loc;
-                arg.value = ast::UnquotedArgument { ")", false, loc };
-                cmd.args.push_back(std::move(arg));
+                cmd.args.push_back(make_paren_argument(")", loc));
                 continue;
             }
             if (peek() == '(') {
-                ast::SourceLocation loc = current_location();
+                const ast::SourceLocation loc = current_location();
                 advance();
                 ++paren_depth;
-                ast::Argument arg;
-                arg.loc = loc;
-                arg.value = ast::UnquotedArgument { "(", false, loc };
-                cmd.args.push_back(std::move(arg));
+                cmd.args.push_back(make_paren_argument("(", loc));
                 continue;
             }
             cmd.args.push_back(parse_argument());
@@ -367,27 +380,43 @@ private:
         return c;
     }
 
+    /// @brief Return the prefix length of a variable reference at the cursor.
+    /// @return Prefix length in bytes, or zero when no reference starts here.
+    /// @satisfies REQ-VL-005
+    std::size_t match_var_ref_prefix() const noexcept
+    {
+        if (peek() != '$') {
+            return 0;
+        }
+        if (peek(1) == '{') {
+            return 2;
+        }
+        if (source_.substr(offset_).starts_with("$ENV{")) {
+            return 5;
+        }
+        if (source_.substr(offset_).starts_with("$CACHE{")) {
+            return 7;
+        }
+        return 0;
+    }
+
+    /// @brief Return whether `c` stops a variable reference scan.
+    /// @param c Character to test.
+    /// @return `true` when `c` cannot appear inside a variable reference.
+    /// @satisfies REQ-VL-005
+    static bool is_var_ref_invalid_char(char c) noexcept
+    {
+        return std::string_view("\\\r\n\"#() \t").find(c) != std::string_view::npos;
+    }
+
     /// @brief Scan `${}`, `$ENV{}`, or `$CACHE{}` variable references verbatim.
     /// @param out Output string receiving preserved variable reference text.
     /// @return `true` when a variable reference was scanned.
     /// @satisfies REQ-VL-005
     bool try_scan_variable_ref(std::string& out)
     {
-        if (peek() != '$') {
-            return false;
-        }
-        std::size_t prefix_len = 0;
-        if (peek(1) == '{') {
-            prefix_len = 2;
-        } else if (source_.substr(offset_).starts_with("$ENV{")) {
-            prefix_len = 5;
-        } else if (source_.substr(offset_).starts_with("$CACHE{")) {
-            prefix_len = 7;
-        } else {
-            return false;
-        }
-
-        if (peek(prefix_len) == '}') {
+        const std::size_t prefix_len = match_var_ref_prefix();
+        if (prefix_len == 0 || peek(prefix_len) == '}') {
             return false;
         }
 
@@ -395,7 +424,7 @@ private:
         std::size_t lookahead = prefix_len;
         while (offset_ + lookahead < source_.size() && depth > 0) {
             const char c = peek(lookahead);
-            if (c == '\\' || c == '\r' || c == '\n' || c == '"' || c == '#' || c == '(' || c == ')' || c == ' ' || c == '\t') {
+            if (is_var_ref_invalid_char(c)) {
                 return false;
             }
             if (c == '{') {
@@ -443,6 +472,33 @@ private:
         throw_error(loc, "unterminated quoted argument");
     }
 
+    /// @brief Parse a legacy embedded double-quoted segment into `value`.
+    /// @param loc Start location of the enclosing unquoted argument.
+    /// @param value Output buffer receiving decoded characters.
+    /// @satisfies REQ-VL-001
+    void parse_legacy_quoted_segment(const ast::SourceLocation& loc, std::string& value)
+    {
+        advance();
+        while (!eof()) {
+            const char qc = peek();
+            if (qc == '"') {
+                advance();
+                return;
+            }
+            if (qc == '\\') {
+                if (const std::optional<char> decoded = parse_escape_sequence(true)) {
+                    value.push_back(*decoded);
+                }
+                continue;
+            }
+            if (qc == '$' && try_scan_variable_ref(value)) {
+                continue;
+            }
+            value.push_back(advance());
+        }
+        throw_error(loc, "unterminated legacy quoted segment in unquoted argument");
+    }
+
     /// @brief Parse an `UnquotedArgument` node including legacy embedded quotes.
     /// @return Parsed `UnquotedArgument` node.
     /// @satisfies REQ-VL-001
@@ -459,29 +515,7 @@ private:
             }
             if (c == '"') {
                 is_legacy = true;
-                advance();
-                bool closed = false;
-                while (!eof()) {
-                    const char qc = peek();
-                    if (qc == '"') {
-                        advance();
-                        closed = true;
-                        break;
-                    }
-                    if (qc == '\\') {
-                        if (const std::optional<char> decoded = parse_escape_sequence(true)) {
-                            value.push_back(*decoded);
-                        }
-                        continue;
-                    }
-                    if (qc == '$' && try_scan_variable_ref(value)) {
-                        continue;
-                    }
-                    value.push_back(advance());
-                }
-                if (!closed) {
-                    throw_error(loc, "unterminated legacy quoted segment in unquoted argument");
-                }
+                parse_legacy_quoted_segment(loc, value);
                 continue;
             }
             if (c == '\\') {

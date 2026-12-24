@@ -263,9 +263,9 @@ struct Project {
     /// @satisfies REQ-VL-009
     Target* find_target(std::string_view target_name)
     {
-        for (auto& target : targets) {
-            if (target.name == target_name) {
-                return &target;
+        for (std::size_t i = 0; i < targets.size(); ++i) {
+            if (targets[i].name == target_name) {
+                return &targets[i];
             }
         }
         return nullptr;
@@ -277,7 +277,7 @@ struct Project {
     /// @satisfies REQ-VL-009
     const Target* find_target(std::string_view target_name) const
     {
-        for (const auto& target : targets) {
+        for (const Target& target : targets) {
             if (target.name == target_name) {
                 return &target;
             }
@@ -291,7 +291,7 @@ struct Project {
     /// @satisfies REQ-VL-024
     const ImportedTarget* find_imported_target(std::string_view target_name) const
     {
-        for (const auto& imported : imported_targets) {
+        for (const ImportedTarget& imported : imported_targets) {
             if (imported.name == target_name) {
                 return &imported;
             }
@@ -308,7 +308,7 @@ struct Project {
         if (find_target(target_name) != nullptr || find_imported_target(target_name) != nullptr) {
             return true;
         }
-        for (const auto& ct : custom_targets) {
+        for (const CustomTarget& ct : custom_targets) {
             if (ct.name == target_name) {
                 return true;
             }
@@ -327,10 +327,8 @@ public:
     /// @param build_dir Optional build output directory (defaults to `project_root`).
     /// @param cmake_command Executable path bound to `CMAKE_COMMAND`.
     /// @satisfies REQ-VL-010
-    explicit ProjectModelBuilder(
-        std::filesystem::path project_root = ".",
-        std::unordered_set<std::string> generated_sources = { },
-        std::filesystem::path build_dir = { },
+    explicit ProjectModelBuilder(std::filesystem::path project_root = ".",
+        std::unordered_set<std::string> generated_sources = {}, std::filesystem::path build_dir = {},
         std::string cmake_command = "valiant")
         : project_root_(std::move(project_root))
         , build_dir_(build_dir.empty() ? project_root_ : std::move(build_dir))
@@ -369,10 +367,9 @@ public:
         std::unordered_set<std::string> custom_outputs;
         std::unordered_set<std::string> test_names;
         std::unordered_set<std::string> dynamic_generated = generated_sources_;
+        EvalContext ctx { state, functions, project, custom_outputs, test_names, dynamic_generated, abs_src, 0, 0, 0 };
 
-        execute_commands(
-            file.commands, 0, file.commands.size(),
-            state, functions, project, custom_outputs, test_names, dynamic_generated, abs_src, 0, 0, 0);
+        execute_commands(file.commands, 0, file.commands.size(), ctx);
 
         verify_sources(project, dynamic_generated);
         validate_acyclic_graph(project);
@@ -383,16 +380,15 @@ public:
     /// @param file Parsed script `File` `AST` node.
     /// @param defines Initial command-line `-D` variable definitions.
     /// @satisfies REQ-VL-025
-    void run_script(
-        const ast::File& file,
-        const std::vector<std::pair<std::string, std::string>>& defines = { }) const
+    void run_script(const ast::File& file, const std::vector<std::pair<std::string, std::string>>& defines = {}) const
     {
         Project project;
         project.loc = file.loc;
         ScriptState state;
         const std::filesystem::path list_file = std::filesystem::weakly_canonical(
             file.loc.file.empty() ? std::filesystem::path("script.cmake") : std::filesystem::path(file.loc.file));
-        const std::filesystem::path list_dir = list_file.parent_path().empty() ? std::filesystem::path(".") : list_file.parent_path();
+        const std::filesystem::path list_dir
+            = list_file.parent_path().empty() ? std::filesystem::path(".") : list_file.parent_path();
         state.set("CMAKE_SOURCE_DIR", list_dir.generic_string());
         state.set("CMAKE_BINARY_DIR", std::filesystem::current_path().generic_string());
         state.set("CMAKE_CURRENT_SOURCE_DIR", list_dir.generic_string());
@@ -402,143 +398,225 @@ public:
         state.set("CMAKE_COMMAND", cmake_command_);
         state.set("CMAKE_SYSTEM_PROCESSOR", HostDiscovery::system_processor());
         state.set("CMAKE_DL_LIBS", "dl");
-        for (const auto& [k, v] : defines) {
-            state.set_global(k, v);
+        for (const std::pair<std::string, std::string>& kv : defines) {
+            state.set_global(kv.first, kv.second);
         }
 
         std::unordered_map<std::string, FunctionDef> functions;
         std::unordered_set<std::string> custom_outputs;
         std::unordered_set<std::string> test_names;
         std::unordered_set<std::string> dynamic_generated = generated_sources_;
-        execute_commands(
-            file.commands, 0, file.commands.size(),
-            state, functions, project, custom_outputs, test_names, dynamic_generated, list_dir, 0, 0, 0);
+        EvalContext ctx { state, functions, project, custom_outputs, test_names, dynamic_generated, list_dir, 0, 0, 0 };
+        execute_commands(file.commands, 0, file.commands.size(), ctx);
     }
 
 private:
+    /// @brief Shared mutable context passed through recursive command evaluation.
+    /// @satisfies REQ-VL-012
+    struct EvalContext {
+        /// @brief Active variable scope store.
+        /// @satisfies REQ-VL-012
+        ScriptState& state;
+        /// @brief Registered user-defined function map.
+        /// @satisfies REQ-VL-012
+        std::unordered_map<std::string, FunctionDef>& functions;
+        /// @brief Target `Project` model under construction.
+        /// @satisfies REQ-VL-012
+        Project& project;
+        /// @brief Seen custom command output paths.
+        /// @satisfies REQ-VL-012
+        std::unordered_set<std::string>& custom_outputs;
+        /// @brief Seen test names.
+        /// @satisfies REQ-VL-012
+        std::unordered_set<std::string>& test_names;
+        /// @brief Generated source paths exempt from disk checks.
+        /// @satisfies REQ-VL-012
+        std::unordered_set<std::string>& dynamic_generated;
+        /// @brief Absolute root project source directory.
+        /// @satisfies REQ-VL-012
+        std::filesystem::path abs_src;
+        /// @brief Current include nesting depth.
+        /// @satisfies REQ-VL-012
+        std::size_t include_depth = 0;
+        /// @brief Current function call depth.
+        /// @satisfies REQ-VL-012
+        std::size_t call_depth = 0;
+        /// @brief Current subdirectory nesting depth.
+        /// @satisfies REQ-VL-012
+        std::size_t subdir_depth = 0;
+    };
+
     /// @brief Execute a slice of `AST` commands with scoping and depth guards.
     /// @param cmds Command vector.
     /// @param start Inclusive start index.
     /// @param end Exclusive end index.
-    /// @param state Active variable scope store.
-    /// @param functions Registered user-defined functions.
-    /// @param project Target `Project` model.
-    /// @param custom_outputs Seen custom output set.
-    /// @param test_names Seen test name set.
-    /// @param dynamic_generated Generated source path set.
-    /// @param abs_src Absolute project source root path.
-    /// @param include_depth Current include nesting depth.
-    /// @param call_depth Current function call depth.
-    /// @param subdir_depth Current subdirectory nesting depth.
+    /// @param ctx Shared evaluation context.
     /// @satisfies REQ-VL-019
     static void execute_commands(
-        const std::vector<ast::Command>& cmds,
-        std::size_t start,
-        std::size_t end,
-        ScriptState& state,
-        std::unordered_map<std::string, FunctionDef>& functions,
-        Project& project,
-        std::unordered_set<std::string>& custom_outputs,
-        std::unordered_set<std::string>& test_names,
-        std::unordered_set<std::string>& dynamic_generated,
-        const std::filesystem::path& abs_src,
-        std::size_t include_depth,
-        std::size_t call_depth,
-        std::size_t subdir_depth)
+        const std::vector<ast::Command>& cmds, std::size_t start, std::size_t end, EvalContext& ctx)
     {
         for (std::size_t i = start; i < end; ++i) {
             const ast::Command& cmd = cmds[i];
             const std::string lower = ScriptState::to_lower(cmd.name);
 
             if (lower == "function") {
-                i = handle_function(cmds, i, state, functions);
+                i = handle_function(cmds, i, ctx.state, ctx.functions);
                 continue;
             }
             if (lower == "foreach") {
-                i = handle_foreach(
-                    cmds, i, state, functions, project, custom_outputs, test_names,
-                    dynamic_generated, abs_src, include_depth, call_depth, subdir_depth);
+                i = handle_foreach(cmds, i, ctx);
                 continue;
             }
             if (lower == "if") {
-                i = handle_if(
-                    cmds, i, state, functions, project, custom_outputs, test_names,
-                    dynamic_generated, abs_src, include_depth, call_depth, subdir_depth);
+                i = handle_if(cmds, i, ctx);
                 continue;
             }
-            if (lower == "endfunction" || lower == "endforeach" || lower == "elseif" || lower == "else" || lower == "endif") {
+            if (is_block_terminator(lower)) {
                 throw_error(cmd.loc, "unmatched '" + cmd.name + "'");
             }
-
-            const std::vector<ExpandedArg> args = state.expand_args(cmd.args);
-            if (lower == "cmake_minimum_required") {
-                handle_cmake_minimum_required(cmd.loc, args, project);
-            } else if (lower == "project") {
-                handle_project(cmd.loc, args, state, project, subdir_depth);
-            } else if (lower == "add_executable") {
-                handle_add_executable(cmd.loc, args, state, project, abs_src);
-            } else if (lower == "add_library") {
-                handle_add_library(cmd.loc, args, state, project, abs_src);
-            } else if (lower == "target_link_libraries") {
-                handle_target_link_libraries(cmd.loc, args, project);
-            } else if (lower == "target_include_directories") {
-                handle_target_include_directories(cmd.loc, args, state, project, abs_src);
-            } else if (lower == "target_compile_options") {
-                handle_target_compile_options(cmd.loc, args, project);
-            } else if (lower == "target_compile_features") {
-                handle_target_compile_features(cmd.loc, args, project);
-            } else if (lower == "set_source_files_properties") {
-                handle_set_source_files_properties(cmd.loc, args, state, project, abs_src);
-            } else if (lower == "option") {
-                handle_option(cmd.loc, args, state);
-            } else if (lower == "set") {
-                handle_set(cmd.loc, args, state, project);
-            } else if (lower == "list") {
-                handle_list(cmd.loc, args, state);
-            } else if (lower == "string") {
-                handle_string(cmd.loc, args, state);
-            } else if (lower == "math") {
-                handle_math(cmd.loc, args, state);
-            } else if (lower == "message") {
-                handle_message(cmd.loc, args);
-            } else if (lower == "get_filename_component") {
-                handle_get_filename_component(cmd.loc, args, state);
-            } else if (lower == "cmake_parse_arguments") {
-                handle_cmake_parse_arguments(cmd.loc, args, state);
-            } else if (lower == "include") {
-                handle_include(
-                    cmd.loc, args, state, functions, project, custom_outputs, test_names,
-                    dynamic_generated, abs_src, include_depth, call_depth, subdir_depth);
-            } else if (lower == "add_subdirectory") {
-                handle_add_subdirectory(
-                    cmd.loc, args, state, functions, project, custom_outputs, test_names,
-                    dynamic_generated, abs_src, include_depth, call_depth, subdir_depth);
-            } else if (lower == "add_custom_command") {
-                handle_add_custom_command(cmd.loc, args, project, custom_outputs, dynamic_generated, abs_src);
-            } else if (lower == "add_custom_target") {
-                handle_add_custom_target(cmd.loc, args, project);
-            } else if (lower == "find_package") {
-                handle_find_package(cmd.loc, args, state, project);
-            } else if (lower == "find_program") {
-                handle_find_program(cmd.loc, args, state);
-            } else if (lower == "configure_file") {
-                handle_configure_file(cmd.loc, args, state);
-            } else if (lower == "execute_process") {
-                handle_execute_process(cmd.loc, args, state);
-            } else if (lower == "file") {
-                handle_file(cmd.loc, args, state);
-            } else if (lower == "enable_testing") {
-                handle_enable_testing(project);
-            } else if (lower == "add_test") {
-                handle_add_test(cmd.loc, args, project, test_names);
-            } else if (const auto fn_it = functions.find(lower); fn_it != functions.end()) {
-                invoke_function(
-                    cmd.loc, fn_it->second, args, state, functions, project, custom_outputs,
-                    test_names, dynamic_generated, abs_src, include_depth, call_depth, subdir_depth);
-            } else {
-                throw_error(cmd.loc, "unsupported command '" + cmd.name + "'");
-            }
+            const std::vector<ExpandedArg> args = ctx.state.expand_args(cmd.args);
+            dispatch_command(cmd, lower, args, ctx);
         }
+    }
+
+    /// @brief Return whether `lower` is a block-closing keyword without an opener.
+    /// @param lower Lowercase command name.
+    /// @return `true` for unmatched closing keywords.
+    /// @satisfies REQ-VL-019
+    static bool is_block_terminator(std::string_view lower) noexcept
+    {
+        return lower == "endfunction" || lower == "endforeach" || lower == "elseif" || lower == "else"
+            || lower == "endif";
+    }
+
+    /// @brief Dispatch one expanded command invocation to its handler.
+    /// @param cmd Source `Command` node.
+    /// @param lower Lowercase command name.
+    /// @param args Expanded command arguments.
+    /// @param ctx Shared evaluation context.
+    /// @satisfies REQ-VL-012
+    static void dispatch_command(
+        const ast::Command& cmd, const std::string& lower, const std::vector<ExpandedArg>& args, EvalContext& ctx)
+    {
+        if (dispatch_project_and_target_command(cmd.loc, lower, args, ctx)) {
+            return;
+        }
+        if (dispatch_script_command(cmd.loc, lower, args, ctx)) {
+            return;
+        }
+        if (dispatch_host_and_test_command(cmd.loc, lower, args, ctx)) {
+            return;
+        }
+        const std::unordered_map<std::string, FunctionDef>::const_iterator fn_it = ctx.functions.find(lower);
+        if (fn_it != ctx.functions.end()) {
+            invoke_function(cmd.loc, fn_it->second, args, ctx);
+            return;
+        }
+        throw_error(cmd.loc, "unsupported command '" + cmd.name + "'");
+    }
+
+    /// @brief Try dispatching project metadata and build-target commands.
+    /// @param loc Command source location.
+    /// @param lower Lowercase command name.
+    /// @param args Expanded command arguments.
+    /// @param ctx Shared evaluation context.
+    /// @return `true` when the command was handled.
+    /// @satisfies REQ-VL-012
+    static bool dispatch_project_and_target_command(const ast::SourceLocation& loc, const std::string& lower,
+        const std::vector<ExpandedArg>& args, EvalContext& ctx)
+    {
+        if (lower == "cmake_minimum_required") {
+            handle_cmake_minimum_required(loc, args, ctx.project);
+        } else if (lower == "project") {
+            handle_project(loc, args, ctx.state, ctx.project, ctx.subdir_depth);
+        } else if (lower == "add_executable") {
+            handle_add_executable(loc, args, ctx.state, ctx.project, ctx.abs_src);
+        } else if (lower == "add_library") {
+            handle_add_library(loc, args, ctx.state, ctx.project, ctx.abs_src);
+        } else if (lower == "target_link_libraries") {
+            handle_target_link_libraries(loc, args, ctx.project);
+        } else if (lower == "target_include_directories") {
+            handle_target_include_directories(loc, args, ctx.state, ctx.project, ctx.abs_src);
+        } else if (lower == "target_compile_options") {
+            handle_target_compile_options(loc, args, ctx.project);
+        } else if (lower == "target_compile_features") {
+            handle_target_compile_features(loc, args, ctx.project);
+        } else if (lower == "set_source_files_properties") {
+            handle_set_source_files_properties(loc, args, ctx.state, ctx.project, ctx.abs_src);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    /// @brief Try dispatching variable, list, string, math, and script commands.
+    /// @param loc Command source location.
+    /// @param lower Lowercase command name.
+    /// @param args Expanded command arguments.
+    /// @param ctx Shared evaluation context.
+    /// @return `true` when the command was handled.
+    /// @satisfies REQ-VL-012
+    static bool dispatch_script_command(const ast::SourceLocation& loc, const std::string& lower,
+        const std::vector<ExpandedArg>& args, EvalContext& ctx)
+    {
+        if (lower == "option") {
+            handle_option(loc, args, ctx.state);
+        } else if (lower == "set") {
+            handle_set(loc, args, ctx.state, ctx.project);
+        } else if (lower == "list") {
+            handle_list(loc, args, ctx.state);
+        } else if (lower == "string") {
+            handle_string(loc, args, ctx.state);
+        } else if (lower == "math") {
+            handle_math(loc, args, ctx.state);
+        } else if (lower == "message") {
+            handle_message(loc, args);
+        } else if (lower == "get_filename_component") {
+            handle_get_filename_component(loc, args, ctx.state);
+        } else if (lower == "cmake_parse_arguments") {
+            handle_cmake_parse_arguments(loc, args, ctx.state);
+        } else if (lower == "include") {
+            handle_include(loc, args, ctx);
+        } else if (lower == "add_subdirectory") {
+            handle_add_subdirectory(loc, args, ctx);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    /// @brief Try dispatching custom rule, host discovery, and testing commands.
+    /// @param loc Command source location.
+    /// @param lower Lowercase command name.
+    /// @param args Expanded command arguments.
+    /// @param ctx Shared evaluation context.
+    /// @return `true` when the command was handled.
+    /// @satisfies REQ-VL-021
+    static bool dispatch_host_and_test_command(const ast::SourceLocation& loc, const std::string& lower,
+        const std::vector<ExpandedArg>& args, EvalContext& ctx)
+    {
+        if (lower == "add_custom_command") {
+            handle_add_custom_command(loc, args, ctx);
+        } else if (lower == "add_custom_target") {
+            handle_add_custom_target(loc, args, ctx.project);
+        } else if (lower == "find_package") {
+            handle_find_package(loc, args, ctx.state, ctx.project);
+        } else if (lower == "find_program") {
+            handle_find_program(loc, args, ctx.state);
+        } else if (lower == "configure_file") {
+            handle_configure_file(loc, args, ctx.state);
+        } else if (lower == "execute_process") {
+            handle_execute_process(loc, args, ctx.state);
+        } else if (lower == "file") {
+            handle_file(loc, args, ctx.state);
+        } else if (lower == "enable_testing") {
+            handle_enable_testing(ctx.project);
+        } else if (lower == "add_test") {
+            handle_add_test(loc, args, ctx.project, ctx.test_names);
+        } else {
+            return false;
+        }
+        return true;
     }
 
     /// @brief Register a user-defined function and return its `endfunction` index.
@@ -548,11 +626,8 @@ private:
     /// @param functions Registered function map.
     /// @return Index of the matching `endfunction` command.
     /// @satisfies REQ-VL-019
-    static std::size_t handle_function(
-        const std::vector<ast::Command>& cmds,
-        std::size_t start,
-        const ScriptState& state,
-        std::unordered_map<std::string, FunctionDef>& functions)
+    static std::size_t handle_function(const std::vector<ast::Command>& cmds, std::size_t start,
+        const ScriptState& state, std::unordered_map<std::string, FunctionDef>& functions)
     {
         const std::size_t end_idx = ScriptState::find_matching_end(cmds, start, "function", "endfunction");
         const std::vector<ExpandedArg> args = state.expand_args(cmds[start].args);
@@ -564,8 +639,8 @@ private:
         for (std::size_t i = 1; i < args.size(); ++i) {
             def.params.push_back(args[i].text);
         }
-        def.body.assign(cmds.begin() + static_cast<std::ptrdiff_t>(start + 1),
-            cmds.begin() + static_cast<std::ptrdiff_t>(end_idx));
+        def.body.assign(
+            cmds.begin() + static_cast<std::ptrdiff_t>(start + 1), cmds.begin() + static_cast<std::ptrdiff_t>(end_idx));
         functions[def.name] = std::move(def);
         return end_idx;
     }
@@ -574,98 +649,55 @@ private:
     /// @param loc Call-site source location.
     /// @param def Function definition to run.
     /// @param args Expanded call arguments.
-    /// @param state Active variable scope store.
-    /// @param functions Registered function map.
-    /// @param project Target `Project` model.
-    /// @param custom_outputs Seen custom output set.
-    /// @param test_names Seen test name set.
-    /// @param dynamic_generated Generated source path set.
-    /// @param abs_src Absolute project source root path.
-    /// @param include_depth Current include nesting depth.
-    /// @param call_depth Current function call depth.
-    /// @param subdir_depth Current subdirectory nesting depth.
+    /// @param ctx Shared evaluation context.
     /// @satisfies REQ-VL-019
     static void invoke_function(
-        const ast::SourceLocation& loc,
-        const FunctionDef& def,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state,
-        std::unordered_map<std::string, FunctionDef>& functions,
-        Project& project,
-        std::unordered_set<std::string>& custom_outputs,
-        std::unordered_set<std::string>& test_names,
-        std::unordered_set<std::string>& dynamic_generated,
-        const std::filesystem::path& abs_src,
-        std::size_t include_depth,
-        std::size_t call_depth,
-        std::size_t subdir_depth)
+        const ast::SourceLocation& loc, const FunctionDef& def, const std::vector<ExpandedArg>& args, EvalContext& ctx)
     {
-        if (call_depth + 1 > kMaxCallDepth) {
+        if (ctx.call_depth + 1 > kMaxCallDepth) {
             throw_error(loc, "maximum function call depth exceeded for '" + def.name + "'");
         }
-        state.push_scope();
+        ctx.state.push_scope();
         std::vector<std::string> argv;
         std::vector<std::string> argn;
         argv.reserve(args.size());
         for (std::size_t i = 0; i < args.size(); ++i) {
             argv.push_back(args[i].text);
-            state.set("ARGV" + std::to_string(i), args[i].text);
+            ctx.state.set("ARGV" + std::to_string(i), args[i].text);
             if (i < def.params.size()) {
-                state.set(def.params[i], args[i].text);
+                ctx.state.set(def.params[i], args[i].text);
             } else {
                 argn.push_back(args[i].text);
             }
         }
-        state.set("ARGC", std::to_string(args.size()));
-        state.set("ARGV", ScriptState::join_list(argv));
-        state.set("ARGN", ScriptState::join_list(argn));
-        if (const auto list_dir = state.get("CMAKE_CURRENT_LIST_DIR")) {
-            state.set("CMAKE_CURRENT_FUNCTION_LIST_DIR", *list_dir);
+        ctx.state.set("ARGC", std::to_string(args.size()));
+        ctx.state.set("ARGV", ScriptState::join_list(argv));
+        ctx.state.set("ARGN", ScriptState::join_list(argn));
+        if (const std::optional<std::string> list_dir = ctx.state.get("CMAKE_CURRENT_LIST_DIR")) {
+            ctx.state.set("CMAKE_CURRENT_FUNCTION_LIST_DIR", *list_dir);
         }
 
+        EvalContext child_ctx = ctx;
+        ++child_ctx.call_depth;
         try {
-            execute_commands(
-                def.body, 0, def.body.size(),
-                state, functions, project, custom_outputs, test_names,
-                dynamic_generated, abs_src, include_depth, call_depth + 1, subdir_depth);
+            execute_commands(def.body, 0, def.body.size(), child_ctx);
         } catch (...) {
-            state.pop_scope();
+            ctx.state.pop_scope();
             throw;
         }
-        state.pop_scope();
+        ctx.state.pop_scope();
     }
 
     /// @brief Execute a `foreach` loop block and return its `endforeach` index.
     /// @param cmds Command vector.
     /// @param start Index of the `foreach` header command.
-    /// @param state Active variable scope store.
-    /// @param functions Registered function map.
-    /// @param project Target `Project` model.
-    /// @param custom_outputs Seen custom output set.
-    /// @param test_names Seen test name set.
-    /// @param dynamic_generated Generated source path set.
-    /// @param abs_src Absolute project source root path.
-    /// @param include_depth Current include nesting depth.
-    /// @param call_depth Current function call depth.
-    /// @param subdir_depth Current subdirectory nesting depth.
+    /// @param ctx Shared evaluation context.
     /// @return Index of the matching `endforeach` command.
     /// @satisfies REQ-VL-019
-    static std::size_t handle_foreach(
-        const std::vector<ast::Command>& cmds,
-        std::size_t start,
-        ScriptState& state,
-        std::unordered_map<std::string, FunctionDef>& functions,
-        Project& project,
-        std::unordered_set<std::string>& custom_outputs,
-        std::unordered_set<std::string>& test_names,
-        std::unordered_set<std::string>& dynamic_generated,
-        const std::filesystem::path& abs_src,
-        std::size_t include_depth,
-        std::size_t call_depth,
-        std::size_t subdir_depth)
+    static std::size_t handle_foreach(const std::vector<ast::Command>& cmds, std::size_t start, EvalContext& ctx)
     {
         const std::size_t end_idx = ScriptState::find_matching_end(cmds, start, "foreach", "endforeach");
-        const std::vector<ExpandedArg> args = state.expand_args(cmds[start].args);
+        const std::vector<ExpandedArg> args = ctx.state.expand_args(cmds[start].args);
         if (args.empty()) {
             throw_error(cmds[start].loc, "foreach requires a loop variable");
         }
@@ -673,7 +705,7 @@ private:
         std::vector<std::string> items;
         if (args.size() >= 3 && args[1].text == "IN" && args[2].text == "LISTS") {
             for (std::size_t i = 3; i < args.size(); ++i) {
-                if (const auto val = state.get(args[i].text)) {
+                if (const std::optional<std::string> val = ctx.state.get(args[i].text)) {
                     for (std::string& entry : ScriptState::split_list(*val)) {
                         items.push_back(std::move(entry));
                     }
@@ -685,12 +717,9 @@ private:
             }
         }
 
-        for (const auto& item : items) {
-            state.set(loop_var, item);
-            execute_commands(
-                cmds, start + 1, end_idx,
-                state, functions, project, custom_outputs, test_names,
-                dynamic_generated, abs_src, include_depth, call_depth, subdir_depth);
+        for (const std::string& item : items) {
+            ctx.state.set(loop_var, item);
+            execute_commands(cmds, start + 1, end_idx, ctx);
         }
         return end_idx;
     }
@@ -698,207 +727,139 @@ private:
     /// @brief Execute an `if`/`elseif`/`else`/`endif` block and return its `endif` index.
     /// @param cmds Command vector.
     /// @param start Index of the `if` header command.
-    /// @param state Active variable scope store.
-    /// @param functions Registered function map.
-    /// @param project Target `Project` model.
-    /// @param custom_outputs Seen custom output set.
-    /// @param test_names Seen test name set.
-    /// @param dynamic_generated Generated source path set.
-    /// @param abs_src Absolute project source root path.
-    /// @param include_depth Current include nesting depth.
-    /// @param call_depth Current function call depth.
-    /// @param subdir_depth Current subdirectory nesting depth.
+    /// @param ctx Shared evaluation context.
     /// @return Index of the matching `endif` command.
     /// @satisfies REQ-VL-019
-    static std::size_t handle_if(
-        const std::vector<ast::Command>& cmds,
-        std::size_t start,
-        ScriptState& state,
-        std::unordered_map<std::string, FunctionDef>& functions,
-        Project& project,
-        std::unordered_set<std::string>& custom_outputs,
-        std::unordered_set<std::string>& test_names,
-        std::unordered_set<std::string>& dynamic_generated,
-        const std::filesystem::path& abs_src,
-        std::size_t include_depth,
-        std::size_t call_depth,
-        std::size_t subdir_depth)
+    static std::size_t handle_if(const std::vector<ast::Command>& cmds, std::size_t start, EvalContext& ctx)
     {
         std::size_t end_idx = start;
         const std::vector<IfBranchRange> branches = ScriptState::split_if_branches(cmds, start, end_idx);
-        const auto target_exists = [&project](const std::string& name) { return project.has_any_target(name); };
+        const auto target_exists = [&ctx](const std::string& name) { return ctx.project.has_any_target(name); };
 
-        for (const auto& branch : branches) {
+        for (const IfBranchRange& branch : branches) {
             bool take = true;
             if (branch.condition_index.has_value()) {
                 const ast::Command& header = cmds[*branch.condition_index];
-                const std::vector<ExpandedArg> cond_args = state.expand_args(header.args);
-                take = state.eval_if_condition(cond_args, target_exists, header.loc);
+                const std::vector<ExpandedArg> cond_args = ctx.state.expand_args(header.args);
+                take = ctx.state.eval_if_condition(cond_args, target_exists, header.loc);
             }
             if (take) {
-                execute_commands(
-                    cmds, branch.body_start, branch.body_end,
-                    state, functions, project, custom_outputs, test_names,
-                    dynamic_generated, abs_src, include_depth, call_depth, subdir_depth);
+                execute_commands(cmds, branch.body_start, branch.body_end, ctx);
                 break;
             }
         }
         return end_idx;
     }
 
+    /// @brief Execute an already-resolved included script file and restore list variables.
+    /// @param loc Command source location.
+    /// @param target_path Canonical script file path.
+    /// @param ctx Shared evaluation context.
+    /// @satisfies REQ-VL-019
+    static void execute_included_file(
+        const ast::SourceLocation& loc, const std::filesystem::path& target_path, EvalContext& ctx)
+    {
+        const std::string inc_text = HostDiscovery::read_file(target_path, loc);
+        parser::Parser inc_parser(inc_text, target_path.generic_string());
+        const ast::File inc_ast = inc_parser.parse();
+
+        const std::optional<std::string> prev_file = ctx.state.get("CMAKE_CURRENT_LIST_FILE");
+        const std::optional<std::string> prev_dir = ctx.state.get("CMAKE_CURRENT_LIST_DIR");
+        ctx.state.set("CMAKE_CURRENT_LIST_FILE", target_path.generic_string());
+        ctx.state.set("CMAKE_CURRENT_LIST_DIR", target_path.parent_path().generic_string());
+
+        EvalContext child_ctx = ctx;
+        ++child_ctx.include_depth;
+        const auto restore_list_vars = [&]() {
+            if (prev_file.has_value()) {
+                ctx.state.set("CMAKE_CURRENT_LIST_FILE", *prev_file);
+            }
+            if (prev_dir.has_value()) {
+                ctx.state.set("CMAKE_CURRENT_LIST_DIR", *prev_dir);
+            }
+        };
+        try {
+            execute_commands(inc_ast.commands, 0, inc_ast.commands.size(), child_ctx);
+        } catch (...) {
+            restore_list_vars();
+            throw;
+        }
+        restore_list_vars();
+    }
+
     /// @brief Parse and execute an included `CMake` script file or built-in module.
     /// @param loc Command source location.
     /// @param args Expanded command arguments.
-    /// @param state Active variable scope store.
-    /// @param functions Registered function map.
-    /// @param project Target `Project` model.
-    /// @param custom_outputs Seen custom output set.
-    /// @param test_names Seen test name set.
-    /// @param dynamic_generated Generated source path set.
-    /// @param abs_src Absolute project source root path.
-    /// @param include_depth Current include nesting depth.
-    /// @param call_depth Current function call depth.
-    /// @param subdir_depth Current subdirectory nesting depth.
+    /// @param ctx Shared evaluation context.
     /// @satisfies REQ-VL-019
-    static void handle_include(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state,
-        std::unordered_map<std::string, FunctionDef>& functions,
-        Project& project,
-        std::unordered_set<std::string>& custom_outputs,
-        std::unordered_set<std::string>& test_names,
-        std::unordered_set<std::string>& dynamic_generated,
-        const std::filesystem::path& abs_src,
-        std::size_t include_depth,
-        std::size_t call_depth,
-        std::size_t subdir_depth)
+    static void handle_include(const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, EvalContext& ctx)
     {
         if (args.empty()) {
             throw_error(loc, "include requires a script path");
         }
-        if (include_depth + 1 > kMaxIncludeDepth) {
+        if (ctx.include_depth + 1 > kMaxIncludeDepth) {
             throw_error(loc, "maximum include nesting depth exceeded");
         }
-
         const std::string& raw_path = args[0].text;
         if (raw_path == "CTest") {
-            if (!state.get("BUILD_TESTING").has_value()) {
-                state.set_global("BUILD_TESTING", "ON");
+            if (!ctx.state.get("BUILD_TESTING").has_value()) {
+                ctx.state.set_global("BUILD_TESTING", "ON");
             }
-            if (ScriptState::is_truthy(state.get("BUILD_TESTING").value_or("OFF"))) {
-                handle_enable_testing(project);
+            if (ScriptState::is_truthy(ctx.state.get("BUILD_TESTING").value_or("OFF"))) {
+                handle_enable_testing(ctx.project);
             }
             return;
         }
-
         bool optional = false;
         for (std::size_t i = 1; i < args.size(); ++i) {
-            if (args[i].text == "OPTIONAL") {
-                optional = true;
-            } else {
+            if (args[i].text != "OPTIONAL") {
                 throw_error(args[i].loc, "unsupported include option '" + args[i].text + "'");
             }
+            optional = true;
         }
-
         std::filesystem::path target_path(raw_path);
         if (target_path.is_relative()) {
-            const std::filesystem::path base_dir = state.get("CMAKE_CURRENT_LIST_DIR").value_or(".");
-            target_path = base_dir / target_path;
+            target_path = std::filesystem::path(ctx.state.get("CMAKE_CURRENT_LIST_DIR").value_or(".")) / target_path;
         }
         target_path = std::filesystem::weakly_canonical(target_path);
-
         if (!std::filesystem::exists(target_path)) {
             if (optional) {
                 return;
             }
             throw_error(loc, "included file not found: '" + target_path.string() + "'");
         }
+        execute_included_file(loc, target_path, ctx);
+    }
 
-        const std::string inc_text = HostDiscovery::read_file(target_path, loc);
-        parser::Parser inc_parser(inc_text, target_path.generic_string());
-        const ast::File inc_ast = inc_parser.parse();
-
-        const auto prev_file = state.get("CMAKE_CURRENT_LIST_FILE");
-        const auto prev_dir = state.get("CMAKE_CURRENT_LIST_DIR");
-        state.set("CMAKE_CURRENT_LIST_FILE", target_path.generic_string());
-        state.set("CMAKE_CURRENT_LIST_DIR", target_path.parent_path().generic_string());
-
-        try {
-            execute_commands(
-                inc_ast.commands, 0, inc_ast.commands.size(),
-                state, functions, project, custom_outputs, test_names,
-                dynamic_generated, abs_src, include_depth + 1, call_depth, subdir_depth);
-        } catch (...) {
-            if (prev_file.has_value()) {
-                state.set("CMAKE_CURRENT_LIST_FILE", *prev_file);
-            }
-            if (prev_dir.has_value()) {
-                state.set("CMAKE_CURRENT_LIST_DIR", *prev_dir);
-            }
-            throw;
-        }
-
-        if (prev_file.has_value()) {
-            state.set("CMAKE_CURRENT_LIST_FILE", *prev_file);
-        }
-        if (prev_dir.has_value()) {
-            state.set("CMAKE_CURRENT_LIST_DIR", *prev_dir);
-        }
+    /// @brief Resolve a possibly relative directory against `base` and canonicalise it.
+    /// @param base Base directory path.
+    /// @param raw Candidate relative or absolute directory string.
+    /// @return Canonicalised directory path.
+    /// @satisfies REQ-VL-026
+    static std::filesystem::path resolve_dir_path(const std::filesystem::path& base, const std::string& raw)
+    {
+        std::filesystem::path p(raw);
+        return std::filesystem::weakly_canonical(p.is_relative() ? (base / p) : p);
     }
 
     /// @brief Parse and evaluate a child `CMakeLists.txt` directory in a new scope.
     /// @param loc Command source location.
     /// @param args Expanded command arguments.
-    /// @param state Active variable scope store.
-    /// @param functions Registered function map.
-    /// @param project Target `Project` model.
-    /// @param custom_outputs Seen custom output set.
-    /// @param test_names Seen test name set.
-    /// @param dynamic_generated Generated source path set.
-    /// @param abs_src Absolute project source root path.
-    /// @param include_depth Current include nesting depth.
-    /// @param call_depth Current function call depth.
-    /// @param subdir_depth Current subdirectory nesting depth.
+    /// @param ctx Shared evaluation context.
     /// @satisfies REQ-VL-026
     static void handle_add_subdirectory(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state,
-        std::unordered_map<std::string, FunctionDef>& functions,
-        Project& project,
-        std::unordered_set<std::string>& custom_outputs,
-        std::unordered_set<std::string>& test_names,
-        std::unordered_set<std::string>& dynamic_generated,
-        const std::filesystem::path& abs_src,
-        std::size_t include_depth,
-        std::size_t call_depth,
-        std::size_t subdir_depth)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, EvalContext& ctx)
     {
         if (args.empty()) {
             throw_error(loc, "add_subdirectory requires a source directory");
         }
-        if (subdir_depth + 1 > kMaxIncludeDepth) {
+        if (ctx.subdir_depth + 1 > kMaxIncludeDepth) {
             throw_error(loc, "maximum subdirectory nesting depth exceeded");
         }
-
-        const std::filesystem::path cur_src = state.get("CMAKE_CURRENT_SOURCE_DIR").value_or(".");
-        const std::filesystem::path cur_bin = state.get("CMAKE_CURRENT_BINARY_DIR").value_or(".");
-        std::filesystem::path sub_src(args[0].text);
-        if (sub_src.is_relative()) {
-            sub_src = cur_src / sub_src;
-        }
-        sub_src = std::filesystem::weakly_canonical(sub_src);
-
-        std::filesystem::path sub_bin = cur_bin / args[0].text;
-        if (args.size() >= 2) {
-            sub_bin = std::filesystem::path(args[1].text);
-            if (sub_bin.is_relative()) {
-                sub_bin = cur_bin / sub_bin;
-            }
-        }
-        sub_bin = std::filesystem::weakly_canonical(sub_bin);
-
+        const std::filesystem::path cur_src = ctx.state.get("CMAKE_CURRENT_SOURCE_DIR").value_or(".");
+        const std::filesystem::path cur_bin = ctx.state.get("CMAKE_CURRENT_BINARY_DIR").value_or(".");
+        const std::filesystem::path sub_src = resolve_dir_path(cur_src, args[0].text);
+        const std::filesystem::path sub_bin = resolve_dir_path(cur_bin, args.size() >= 2 ? args[1].text : args[0].text);
         const std::filesystem::path cmake_file = sub_src / "CMakeLists.txt";
         if (!std::filesystem::exists(cmake_file)) {
             throw_error(loc, "subdirectory CMakeLists.txt not found: '" + cmake_file.string() + "'");
@@ -907,21 +868,20 @@ private:
         parser::Parser sub_parser(sub_text, cmake_file.generic_string());
         const ast::File sub_ast = sub_parser.parse();
 
-        state.push_scope();
-        state.set("CMAKE_CURRENT_SOURCE_DIR", sub_src.generic_string());
-        state.set("CMAKE_CURRENT_BINARY_DIR", sub_bin.generic_string());
-        state.set("CMAKE_CURRENT_LIST_DIR", sub_src.generic_string());
-        state.set("CMAKE_CURRENT_LIST_FILE", cmake_file.generic_string());
+        ctx.state.push_scope();
+        ctx.state.set("CMAKE_CURRENT_SOURCE_DIR", sub_src.generic_string());
+        ctx.state.set("CMAKE_CURRENT_BINARY_DIR", sub_bin.generic_string());
+        ctx.state.set("CMAKE_CURRENT_LIST_DIR", sub_src.generic_string());
+        ctx.state.set("CMAKE_CURRENT_LIST_FILE", cmake_file.generic_string());
+        EvalContext child_ctx = ctx;
+        ++child_ctx.subdir_depth;
         try {
-            execute_commands(
-                sub_ast.commands, 0, sub_ast.commands.size(),
-                state, functions, project, custom_outputs, test_names,
-                dynamic_generated, abs_src, include_depth, call_depth, subdir_depth + 1);
+            execute_commands(sub_ast.commands, 0, sub_ast.commands.size(), child_ctx);
         } catch (...) {
-            state.pop_scope();
+            ctx.state.pop_scope();
             throw;
         }
-        state.pop_scope();
+        ctx.state.pop_scope();
     }
 
     /// @brief Return whether a file path is a header dependency rather than a source.
@@ -941,9 +901,7 @@ private:
     /// @return Root-relative path when inside `abs_src`, else normalised path.
     /// @satisfies REQ-VL-026
     static std::string resolve_source_path(
-        std::string_view raw,
-        const ScriptState& state,
-        const std::filesystem::path& abs_src)
+        std::string_view raw, const ScriptState& state, const std::filesystem::path& abs_src)
     {
         std::filesystem::path p(raw);
         if (p.is_relative()) {
@@ -1001,9 +959,7 @@ private:
     /// @param project Target `Project` model.
     /// @satisfies REQ-VL-012
     static void handle_cmake_minimum_required(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        Project& project)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, Project& project)
     {
         if (args.size() < 2 || args[0].text != "VERSION") {
             throw_error(loc, "cmake_minimum_required requires VERSION <ver>");
@@ -1014,6 +970,28 @@ private:
         project.minimum_required_version = args[1].text;
     }
 
+    /// @brief Parse one `LANGUAGES` token into an `EnabledLanguage` value.
+    /// @param tok Language keyword string.
+    /// @param loc Token source location for diagnostics.
+    /// @return Parsed language, or `std::nullopt` for `NONE`.
+    /// @satisfies REQ-VL-012
+    static std::optional<EnabledLanguage> parse_project_language(const std::string& tok, const ast::SourceLocation& loc)
+    {
+        if (tok == "C") {
+            return EnabledLanguage::C;
+        }
+        if (tok == "CXX") {
+            return EnabledLanguage::CXX;
+        }
+        if (tok == "ASM") {
+            return EnabledLanguage::ASM;
+        }
+        if (tok == "NONE") {
+            return std::nullopt;
+        }
+        throw_error(loc, "unsupported language '" + tok + "'");
+    }
+
     /// @brief Interpret `project` and record name, version, and languages.
     /// @param loc Command source location.
     /// @param args Expanded command arguments.
@@ -1021,12 +999,8 @@ private:
     /// @param project Target `Project` model.
     /// @param subdir_depth Current subdirectory nesting depth.
     /// @satisfies REQ-VL-012
-    static void handle_project(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state,
-        Project& project,
-        std::size_t subdir_depth)
+    static void handle_project(const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, ScriptState& state,
+        Project& project, std::size_t subdir_depth)
     {
         if (args.empty()) {
             throw_error(loc, "project requires a project name");
@@ -1035,7 +1009,6 @@ private:
         if (subdir_depth == 0) {
             project.name = args[0].text;
         }
-
         bool reading_langs = false;
         bool saw_languages = false;
         std::vector<EnabledLanguage> explicit_langs;
@@ -1043,26 +1016,18 @@ private:
             const std::string& tok = args[i].text;
             if (tok == "VERSION") {
                 reading_langs = false;
-                if (i + 1 >= args.size()) {
-                    throw_error(args[i].loc, "project VERSION requires a value");
+                if (++i >= args.size()) {
+                    throw_error(args[i - 1].loc, "project VERSION requires a value");
                 }
                 if (subdir_depth == 0) {
-                    project.version = args[++i].text;
-                } else {
-                    ++i;
+                    project.version = args[i].text;
                 }
             } else if (tok == "LANGUAGES") {
                 reading_langs = true;
                 saw_languages = true;
             } else if (reading_langs) {
-                if (tok == "C") {
-                    explicit_langs.push_back(EnabledLanguage::C);
-                } else if (tok == "CXX") {
-                    explicit_langs.push_back(EnabledLanguage::CXX);
-                } else if (tok == "ASM") {
-                    explicit_langs.push_back(EnabledLanguage::ASM);
-                } else if (tok != "NONE") {
-                    throw_error(args[i].loc, "unsupported language '" + tok + "'");
+                if (const std::optional<EnabledLanguage> lang = parse_project_language(tok, args[i].loc)) {
+                    explicit_langs.push_back(*lang);
                 }
             } else {
                 throw_error(args[i].loc, "unexpected project argument '" + tok + "'");
@@ -1080,12 +1045,8 @@ private:
     /// @param project Target `Project` model.
     /// @param abs_src Absolute root project source directory.
     /// @satisfies REQ-VL-008
-    static void handle_add_executable(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        const ScriptState& state,
-        Project& project,
-        const std::filesystem::path& abs_src)
+    static void handle_add_executable(const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args,
+        const ScriptState& state, Project& project, const std::filesystem::path& abs_src)
     {
         if (args.size() < 2) {
             throw_error(loc, "add_executable requires a target name and at least one source");
@@ -1112,6 +1073,15 @@ private:
         project.targets.push_back(std::move(target));
     }
 
+    /// @brief Return whether `tok` is an unsupported `add_library` type keyword.
+    /// @param tok Candidate library type token.
+    /// @return `true` for `INTERFACE`, `OBJECT`, `MODULE`, or `ALIAS`.
+    /// @satisfies REQ-VL-008
+    static bool is_unsupported_library_type(std::string_view tok) noexcept
+    {
+        return tok == "INTERFACE" || tok == "OBJECT" || tok == "MODULE" || tok == "ALIAS";
+    }
+
     /// @brief Register a static or shared library `Target` from `add_library`.
     /// @param loc Command source location.
     /// @param args Expanded command arguments.
@@ -1119,12 +1089,8 @@ private:
     /// @param project Target `Project` model.
     /// @param abs_src Absolute root project source directory.
     /// @satisfies REQ-VL-008
-    static void handle_add_library(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        const ScriptState& state,
-        Project& project,
-        const std::filesystem::path& abs_src)
+    static void handle_add_library(const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args,
+        const ScriptState& state, Project& project, const std::filesystem::path& abs_src)
     {
         if (args.size() < 2) {
             throw_error(loc, "add_library requires a target name and at least one source");
@@ -1138,27 +1104,17 @@ private:
         target.name = name;
         target.type = TargetType::StaticLibrary;
         target.loc = loc;
-
         std::size_t src_start = 1;
-        const std::string& maybe_type = args[1].text;
-        if (maybe_type == "STATIC") {
-            target.type = TargetType::StaticLibrary;
+        if (args[1].text == "STATIC" || args[1].text == "SHARED") {
+            target.type = (args[1].text == "SHARED") ? TargetType::SharedLibrary : TargetType::StaticLibrary;
             src_start = 2;
-        } else if (maybe_type == "SHARED") {
-            target.type = TargetType::SharedLibrary;
-            src_start = 2;
-        } else if (maybe_type == "INTERFACE" || maybe_type == "OBJECT" || maybe_type == "MODULE"
-            || maybe_type == "ALIAS") {
-            throw_error(args[1].loc, "unsupported library type '" + maybe_type + "'");
+        } else if (is_unsupported_library_type(args[1].text)) {
+            throw_error(args[1].loc, "unsupported library type '" + args[1].text + "'");
         }
 
         for (std::size_t i = src_start; i < args.size(); ++i) {
             const std::string resolved = resolve_source_path(args[i].text, state, abs_src);
-            if (is_header_file(resolved)) {
-                target.header_deps.push_back(resolved);
-            } else {
-                target.sources.push_back(resolved);
-            }
+            (is_header_file(resolved) ? target.header_deps : target.sources).push_back(resolved);
         }
         if (target.sources.empty()) {
             throw_error(loc, "add_library '" + name + "' requires at least one source file");
@@ -1172,9 +1128,7 @@ private:
     /// @param project Target `Project` model.
     /// @satisfies REQ-VL-009
     static void handle_target_link_libraries(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        Project& project)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, Project& project)
     {
         if (args.empty()) {
             throw_error(loc, "target_link_libraries requires a target name");
@@ -1214,12 +1168,8 @@ private:
     /// @param project Target `Project` model.
     /// @param abs_src Absolute root project source directory.
     /// @satisfies REQ-VL-009
-    static void handle_target_include_directories(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        const ScriptState& state,
-        Project& project,
-        const std::filesystem::path& abs_src)
+    static void handle_target_include_directories(const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args,
+        const ScriptState& state, Project& project, const std::filesystem::path& abs_src)
     {
         if (args.empty()) {
             throw_error(loc, "target_include_directories requires a target name");
@@ -1262,9 +1212,7 @@ private:
     /// @param project Target `Project` model.
     /// @satisfies REQ-VL-026
     static void handle_target_compile_features(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        Project& project)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, Project& project)
     {
         if (args.empty()) {
             throw_error(loc, "target_compile_features requires a target name");
@@ -1293,12 +1241,8 @@ private:
     /// @param project Target `Project` model.
     /// @param abs_src Absolute root project source directory.
     /// @satisfies REQ-VL-026
-    static void handle_set_source_files_properties(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        const ScriptState& state,
-        Project& project,
-        const std::filesystem::path& abs_src)
+    static void handle_set_source_files_properties(const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args,
+        const ScriptState& state, Project& project, const std::filesystem::path& abs_src)
     {
         std::vector<std::string> files;
         std::size_t prop_idx = args.size();
@@ -1330,10 +1274,7 @@ private:
     /// @param args Expanded command arguments.
     /// @param state Active variable scope store.
     /// @satisfies REQ-VL-026
-    static void handle_option(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state)
+    static void handle_option(const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, ScriptState& state)
     {
         if (args.size() < 2) {
             throw_error(loc, "option requires a variable name and help text");
@@ -1349,9 +1290,7 @@ private:
     /// @param project Target `Project` model.
     /// @satisfies REQ-VL-024
     static void handle_target_compile_options(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        Project& project)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, Project& project)
     {
         if (args.empty()) {
             throw_error(loc, "target_compile_options requires a target name");
@@ -1390,10 +1329,7 @@ private:
     /// @param project Target `Project` model.
     /// @satisfies REQ-VL-012
     static void handle_set(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state,
-        Project& project)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, ScriptState& state, Project& project)
     {
         if (args.empty()) {
             throw_error(loc, "set requires a variable name");
@@ -1431,10 +1367,7 @@ private:
     /// @param args Expanded command arguments.
     /// @param state Active variable scope store.
     /// @satisfies REQ-VL-012
-    static void handle_list(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state)
+    static void handle_list(const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, ScriptState& state)
     {
         if (args.size() < 2) {
             throw_error(loc, "list requires a subcommand and variable name");
@@ -1459,10 +1392,7 @@ private:
     /// @param args Expanded command arguments.
     /// @param state Active variable scope store.
     /// @satisfies REQ-VL-025
-    static void handle_string(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state)
+    static void handle_string(const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, ScriptState& state)
     {
         state.eval_string_op(args, loc);
     }
@@ -1472,10 +1402,7 @@ private:
     /// @param args Expanded command arguments.
     /// @param state Active variable scope store.
     /// @satisfies REQ-VL-025
-    static void handle_math(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state)
+    static void handle_math(const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, ScriptState& state)
     {
         if (args.size() < 3 || args[0].text != "EXPR") {
             throw_error(loc, "math requires EXPR <var> <expression>");
@@ -1518,9 +1445,7 @@ private:
     /// @param state Active variable scope store.
     /// @satisfies REQ-VL-012
     static void handle_get_filename_component(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, ScriptState& state)
     {
         if (args.size() < 3) {
             throw_error(loc, "get_filename_component requires <var> <file> <mode>");
@@ -1534,9 +1459,7 @@ private:
     /// @param state Active variable scope store.
     /// @satisfies REQ-VL-012
     static void handle_cmake_parse_arguments(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, ScriptState& state)
     {
         if (args.size() < 4) {
             throw_error(loc, "cmake_parse_arguments requires prefix, options, one-value, and multi-value lists");
@@ -1548,114 +1471,158 @@ private:
         state.parse_arguments(args[0].text, args[1].text, args[2].text, args[3].text, tail);
     }
 
+    /// @brief Section discriminator for parsing custom command and target clauses.
+    /// @satisfies REQ-VL-021
+    enum class CustomSection : uint8_t {
+        /// @brief No active clause.
+        None,
+        /// @brief Parsing `OUTPUT` paths.
+        Output,
+        /// @brief Parsing `COMMAND` tokens.
+        Command,
+        /// @brief Parsing `DEPENDS` paths.
+        Depends,
+        /// @brief Parsing `COMMENT` text.
+        Comment,
+        /// @brief Parsing `WORKING_DIRECTORY` path.
+        WorkingDir,
+    };
+
+    /// @brief Match an unquoted custom rule keyword and advance the active section.
+    /// @param arg Expanded argument token.
+    /// @param allow_output True when `OUTPUT` and `APPEND` are valid keywords.
+    /// @param section Active section updated on match.
+    /// @return `true` when `arg` was consumed as a section keyword.
+    /// @satisfies REQ-VL-021
+    static bool try_switch_custom_section(const ExpandedArg& arg, bool allow_output, CustomSection& section) noexcept
+    {
+        if (arg.was_quoted) {
+            return false;
+        }
+        const std::string& tok = arg.text;
+        if (allow_output && tok == "OUTPUT") {
+            section = CustomSection::Output;
+            return true;
+        }
+        if (tok == "COMMAND") {
+            section = CustomSection::Command;
+            return true;
+        }
+        if (tok == "DEPENDS") {
+            section = CustomSection::Depends;
+            return true;
+        }
+        if (tok == "COMMENT") {
+            section = CustomSection::Comment;
+            return true;
+        }
+        if (tok == "WORKING_DIRECTORY") {
+            section = CustomSection::WorkingDir;
+            return true;
+        }
+        if (tok == "VERBATIM" || (allow_output && tok == "APPEND")) {
+            section = CustomSection::None;
+            return true;
+        }
+        return false;
+    }
+
+    /// @brief Register unique outputs of a custom command as generated sources.
+    /// @param loc Command source location.
+    /// @param outputs Declared custom command output paths.
+    /// @param ctx Shared evaluation context.
+    /// @satisfies REQ-VL-021
+    static void register_custom_outputs(
+        const ast::SourceLocation& loc, const std::vector<std::string>& outputs, EvalContext& ctx)
+    {
+        for (const std::string& out : outputs) {
+            if (!ctx.custom_outputs.insert(out).second) {
+                throw_error(loc, "duplicate custom command output '" + out + "'");
+            }
+            ctx.dynamic_generated.insert(out);
+            const std::filesystem::path op(out);
+            if (op.is_absolute()) {
+                const std::filesystem::path rel = op.lexically_relative(ctx.abs_src);
+                if (!rel.empty() && !rel.generic_string().starts_with("..")) {
+                    ctx.dynamic_generated.insert(rel.generic_string());
+                }
+            }
+        }
+    }
+
+    /// @brief Target buffers populated when parsing a custom command or target.
+    /// @satisfies REQ-VL-021
+    struct CustomRuleMeta {
+        /// @brief Reference to optional rule comment text.
+        /// @satisfies REQ-VL-021
+        std::string& comment;
+        /// @brief Reference to optional working directory path.
+        /// @satisfies REQ-VL-021
+        std::string& working_directory;
+    };
+
+    /// @brief Append one value token into a custom command or target clause.
+    /// @param arg Expanded argument token.
+    /// @param section Active clause updated after single-value options.
+    /// @param current_cmd Current command token buffer.
+    /// @param depends Dependency list receiving `DEPENDS` entries.
+    /// @param meta Comment and working directory references.
+    /// @satisfies REQ-VL-021
+    static void apply_custom_rule_value(const ExpandedArg& arg, CustomSection& section,
+        std::vector<std::string>& current_cmd, std::vector<std::string>& depends, CustomRuleMeta meta)
+    {
+        if (section == CustomSection::Command) {
+            current_cmd.push_back(arg.text);
+        } else if (section == CustomSection::Depends) {
+            depends.push_back(arg.text);
+        } else if (section == CustomSection::Comment) {
+            meta.comment = arg.text;
+            section = CustomSection::None;
+        } else if (section == CustomSection::WorkingDir) {
+            meta.working_directory = arg.text;
+            section = CustomSection::None;
+        } else {
+            throw_error(arg.loc, "unexpected argument '" + arg.text + "' in custom rule");
+        }
+    }
+
     /// @brief Interpret `add_custom_command(OUTPUT ... COMMAND ...)`.
     /// @param loc Command source location.
     /// @param args Expanded command arguments.
-    /// @param project Target `Project` model.
-    /// @param custom_outputs Seen custom output set.
-    /// @param dynamic_generated Generated source path set.
-    /// @param abs_src Absolute project source root path.
+    /// @param ctx Shared evaluation context.
     /// @satisfies REQ-VL-021
     static void handle_add_custom_command(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        Project& project,
-        std::unordered_set<std::string>& custom_outputs,
-        std::unordered_set<std::string>& dynamic_generated,
-        const std::filesystem::path& abs_src)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, EvalContext& ctx)
     {
         CustomCommand cc;
         cc.loc = loc;
-        enum class Section : uint8_t {
-            None,
-            Output,
-            Command,
-            Depends,
-            Comment,
-            WorkingDir,
-        };
-        Section section = Section::None;
+        CustomSection section = CustomSection::None;
         std::vector<std::string> current_cmd;
-
-        auto flush_cmd = [&]() {
+        const auto flush_cmd = [&]() {
             if (!current_cmd.empty()) {
                 cc.commands.push_back(std::move(current_cmd));
                 current_cmd.clear();
             }
         };
 
-        for (std::size_t i = 0; i < args.size(); ++i) {
-            const std::string& tok = args[i].text;
-            if (!args[i].was_quoted) {
-                if (tok == "OUTPUT") {
-                    flush_cmd();
-                    section = Section::Output;
-                    continue;
-                }
-                if (tok == "COMMAND") {
-                    flush_cmd();
-                    section = Section::Command;
-                    continue;
-                }
-                if (tok == "DEPENDS") {
-                    flush_cmd();
-                    section = Section::Depends;
-                    continue;
-                }
-                if (tok == "COMMENT") {
-                    flush_cmd();
-                    section = Section::Comment;
-                    continue;
-                }
-                if (tok == "WORKING_DIRECTORY") {
-                    flush_cmd();
-                    section = Section::WorkingDir;
-                    continue;
-                }
-                if (tok == "VERBATIM" || tok == "APPEND") {
-                    flush_cmd();
-                    section = Section::None;
-                    continue;
-                }
-            }
-            if (section == Section::Output) {
-                cc.outputs.push_back(tok);
-            } else if (section == Section::Command) {
-                current_cmd.push_back(tok);
-            } else if (section == Section::Depends) {
-                cc.depends.push_back(tok);
-            } else if (section == Section::Comment) {
-                cc.comment = tok;
-                section = Section::None;
-            } else if (section == Section::WorkingDir) {
-                cc.working_directory = tok;
-                section = Section::None;
+        for (const ExpandedArg& arg : args) {
+            if (try_switch_custom_section(arg, true, section)) {
+                flush_cmd();
+            } else if (section == CustomSection::Output) {
+                cc.outputs.push_back(arg.text);
             } else {
-                throw_error(args[i].loc, "unexpected argument '" + tok + "' in add_custom_command");
+                apply_custom_rule_value(arg, section, current_cmd, cc.depends, { cc.comment, cc.working_directory });
             }
         }
         flush_cmd();
-
         if (cc.outputs.empty()) {
             throw_error(loc, "add_custom_command requires at least one OUTPUT");
         }
         if (cc.commands.empty()) {
             throw_error(loc, "add_custom_command requires at least one COMMAND");
         }
-        for (const auto& out : cc.outputs) {
-            if (!custom_outputs.insert(out).second) {
-                throw_error(loc, "duplicate custom command output '" + out + "'");
-            }
-            dynamic_generated.insert(out);
-            const std::filesystem::path op(out);
-            if (op.is_absolute()) {
-                const std::filesystem::path rel = op.lexically_relative(abs_src);
-                if (!rel.empty() && !rel.generic_string().starts_with("..")) {
-                    dynamic_generated.insert(rel.generic_string());
-                }
-            }
-        }
-        project.custom_commands.push_back(std::move(cc));
+        register_custom_outputs(loc, cc.outputs, ctx);
+        ctx.project.custom_commands.push_back(std::move(cc));
     }
 
     /// @brief Interpret `add_custom_target(<name> [ALL] ...)`.
@@ -1664,9 +1631,7 @@ private:
     /// @param project Target `Project` model.
     /// @satisfies REQ-VL-021
     static void handle_add_custom_target(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        Project& project)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, Project& project)
     {
         if (args.empty()) {
             throw_error(loc, "add_custom_target requires a target name");
@@ -1678,16 +1643,9 @@ private:
             throw_error(loc, "duplicate target name '" + ct.name + "'");
         }
 
-        enum class Section : uint8_t {
-            None,
-            Command,
-            Depends,
-            Comment,
-            WorkingDir,
-        };
-        Section section = Section::None;
+        CustomSection section = CustomSection::None;
         std::vector<std::string> current_cmd;
-        auto flush_cmd = [&]() {
+        const auto flush_cmd = [&]() {
             if (!current_cmd.empty()) {
                 ct.commands.push_back(std::move(current_cmd));
                 current_cmd.clear();
@@ -1700,50 +1658,46 @@ private:
             ++idx;
         }
         for (; idx < args.size(); ++idx) {
-            const std::string& tok = args[idx].text;
-            if (!args[idx].was_quoted) {
-                if (tok == "COMMAND") {
-                    flush_cmd();
-                    section = Section::Command;
-                    continue;
-                }
-                if (tok == "DEPENDS") {
-                    flush_cmd();
-                    section = Section::Depends;
-                    continue;
-                }
-                if (tok == "COMMENT") {
-                    flush_cmd();
-                    section = Section::Comment;
-                    continue;
-                }
-                if (tok == "WORKING_DIRECTORY") {
-                    flush_cmd();
-                    section = Section::WorkingDir;
-                    continue;
-                }
-                if (tok == "VERBATIM") {
-                    flush_cmd();
-                    section = Section::None;
-                    continue;
-                }
-            }
-            if (section == Section::Command) {
-                current_cmd.push_back(tok);
-            } else if (section == Section::Depends) {
-                ct.depends.push_back(tok);
-            } else if (section == Section::Comment) {
-                ct.comment = tok;
-                section = Section::None;
-            } else if (section == Section::WorkingDir) {
-                ct.working_directory = tok;
-                section = Section::None;
+            if (try_switch_custom_section(args[idx], false, section)) {
+                flush_cmd();
             } else {
-                throw_error(args[idx].loc, "unexpected argument '" + tok + "' in add_custom_target");
+                apply_custom_rule_value(
+                    args[idx], section, current_cmd, ct.depends, { ct.comment, ct.working_directory });
             }
         }
         flush_cmd();
         project.custom_targets.push_back(std::move(ct));
+    }
+
+    /// @brief Resolve `find_package(GTest)` and register imported targets.
+    /// @param loc Command source location.
+    /// @param required True when missing `GTest` throws an error.
+    /// @param state Active variable scope store.
+    /// @param project Target `Project` model.
+    /// @satisfies REQ-VL-012
+    static void handle_find_package_gtest(
+        const ast::SourceLocation& loc, bool required, ScriptState& state, Project& project)
+    {
+        std::vector<std::string> inc_dirs;
+        const bool found = HostDiscovery::find_gtest(inc_dirs);
+        state.set("GTest_FOUND", found ? "TRUE" : "FALSE");
+        state.set("GTEST_FOUND", found ? "TRUE" : "FALSE");
+        if (!found) {
+            if (required) {
+                throw_error(loc, "required package 'GTest' not found");
+            }
+            return;
+        }
+        state.set("GTest_INCLUDE_DIRS", ScriptState::join_list(inc_dirs));
+        if (project.find_imported_target("GTest::gtest") == nullptr) {
+            project.imported_targets.push_back(ImportedTarget { "GTest::gtest", { "gtest", "pthread" }, inc_dirs });
+            project.imported_targets.push_back(
+                ImportedTarget { "GTest::gtest_main", { "gtest_main", "gtest", "pthread" }, inc_dirs });
+            project.imported_targets.push_back(
+                ImportedTarget { "GTest::gmock", { "gmock", "gtest", "pthread" }, inc_dirs });
+            project.imported_targets.push_back(
+                ImportedTarget { "GTest::gmock_main", { "gmock_main", "gmock", "gtest", "pthread" }, inc_dirs });
+        }
     }
 
     /// @brief Interpret `find_package` for built-in verified host packages.
@@ -1753,10 +1707,7 @@ private:
     /// @param project Target `Project` model.
     /// @satisfies REQ-VL-012
     static void handle_find_package(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state,
-        Project& project)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, ScriptState& state, Project& project)
     {
         if (args.empty()) {
             throw_error(loc, "find_package requires a package name");
@@ -1768,29 +1719,12 @@ private:
                 required = true;
             }
         }
-
         if (pkg == "GTest") {
-            std::vector<std::string> inc_dirs;
-            const bool found = HostDiscovery::find_gtest(inc_dirs);
-            state.set("GTest_FOUND", found ? "TRUE" : "FALSE");
-            state.set("GTEST_FOUND", found ? "TRUE" : "FALSE");
-            if (!found) {
-                if (required) {
-                    throw_error(loc, "required package 'GTest' not found");
-                }
-                return;
-            }
-            state.set("GTest_INCLUDE_DIRS", ScriptState::join_list(inc_dirs));
-            if (project.find_imported_target("GTest::gtest") == nullptr) {
-                project.imported_targets.push_back(ImportedTarget { "GTest::gtest", { "gtest", "pthread" }, inc_dirs });
-                project.imported_targets.push_back(ImportedTarget { "GTest::gtest_main", { "gtest_main", "gtest", "pthread" }, inc_dirs });
-                project.imported_targets.push_back(ImportedTarget { "GTest::gmock", { "gmock", "gtest", "pthread" }, inc_dirs });
-                project.imported_targets.push_back(ImportedTarget { "GTest::gmock_main", { "gmock_main", "gmock", "gtest", "pthread" }, inc_dirs });
-            }
+            handle_find_package_gtest(loc, required, state, project);
             return;
         }
         if (pkg == "Python3") {
-            const std::optional<std::string> py = HostDiscovery::find_program({ "python3", "python" }, { });
+            const std::optional<std::string> py = HostDiscovery::find_program({ "python3", "python" }, {});
             state.set("Python3_FOUND", py.has_value() ? "TRUE" : "FALSE");
             state.set("Python3_Interpreter_FOUND", py.has_value() ? "TRUE" : "FALSE");
             if (!py.has_value()) {
@@ -1811,9 +1745,7 @@ private:
     /// @param state Active variable scope store.
     /// @satisfies REQ-VL-012
     static void handle_find_program(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, ScriptState& state)
     {
         if (args.size() < 2) {
             throw_error(loc, "find_program requires a variable name and executable name");
@@ -1822,21 +1754,17 @@ private:
         std::vector<std::string> names;
         std::vector<std::string> hints;
         bool required = false;
+        bool reading_hints = false;
 
-        enum class Mode : uint8_t {
-            Names,
-            Hints,
-        };
-        Mode mode = Mode::Names;
         for (std::size_t i = 1; i < args.size(); ++i) {
             const std::string& tok = args[i].text;
             if (!args[i].was_quoted) {
                 if (tok == "NAMES") {
-                    mode = Mode::Names;
+                    reading_hints = false;
                     continue;
                 }
                 if (tok == "HINTS" || tok == "PATHS") {
-                    mode = Mode::Hints;
+                    reading_hints = true;
                     continue;
                 }
                 if (tok == "REQUIRED") {
@@ -1844,11 +1772,7 @@ private:
                     continue;
                 }
             }
-            if (mode == Mode::Names) {
-                names.push_back(tok);
-            } else {
-                hints.push_back(tok);
-            }
+            (reading_hints ? hints : names).push_back(tok);
         }
 
         const std::optional<std::string> found = HostDiscovery::find_program(names, hints);
@@ -1868,9 +1792,7 @@ private:
     /// @param state Active variable scope store.
     /// @satisfies REQ-VL-012
     static void handle_configure_file(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        const ScriptState& state)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, const ScriptState& state)
     {
         if (args.size() < 2) {
             throw_error(loc, "configure_file requires input and output paths");
@@ -1895,92 +1817,132 @@ private:
         HostDiscovery::configure_file(in_path, out_path, state, at_only, loc);
     }
 
+    /// @brief Parsed options for one `execute_process` invocation.
+    /// @satisfies REQ-VL-012
+    struct ExecuteProcessOptions {
+        /// @brief Command argv vector.
+        /// @satisfies REQ-VL-012
+        std::vector<std::string> cmd;
+        /// @brief Optional working directory override.
+        /// @satisfies REQ-VL-012
+        std::optional<std::filesystem::path> working_dir;
+        /// @brief Optional variable receiving standard output.
+        /// @satisfies REQ-VL-012
+        std::string out_var;
+        /// @brief Optional variable receiving standard error.
+        /// @satisfies REQ-VL-012
+        std::string err_var;
+        /// @brief Optional variable receiving exit code.
+        /// @satisfies REQ-VL-012
+        std::string res_var;
+        /// @brief Flag stripping trailing whitespace from standard output.
+        /// @satisfies REQ-VL-012
+        bool strip_out = false;
+        /// @brief Flag stripping trailing whitespace from standard error.
+        /// @satisfies REQ-VL-012
+        bool strip_err = false;
+    };
+
+    /// @brief Parse keyword arguments for `execute_process`.
+    /// @param args Expanded command arguments.
+    /// @return Populated `ExecuteProcessOptions` record.
+    /// @satisfies REQ-VL-012
+    static ExecuteProcessOptions parse_execute_process_args(const std::vector<ExpandedArg>& args)
+    {
+        ExecuteProcessOptions opts;
+        bool reading_cmd = false;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const std::string& tok = args[i].text;
+            if (!args[i].was_quoted && tok == "COMMAND") {
+                reading_cmd = true;
+                continue;
+            }
+            if (!args[i].was_quoted && tok == "OUTPUT_STRIP_TRAILING_WHITESPACE") {
+                reading_cmd = false;
+                opts.strip_out = true;
+                continue;
+            }
+            if (!args[i].was_quoted && tok == "ERROR_STRIP_TRAILING_WHITESPACE") {
+                reading_cmd = false;
+                opts.strip_err = true;
+                continue;
+            }
+            if (!args[i].was_quoted && i + 1 < args.size() && apply_exec_value_option(tok, args[i + 1].text, opts)) {
+                reading_cmd = false;
+                ++i;
+                continue;
+            }
+            if (!reading_cmd) {
+                throw_error(args[i].loc, "unexpected argument '" + tok + "' in execute_process");
+            }
+            opts.cmd.push_back(tok);
+        }
+        return opts;
+    }
+
+    /// @brief Assign a single-value keyword option for `execute_process`.
+    /// @param key Option keyword string.
+    /// @param val Option argument value.
+    /// @param opts Target options record.
+    /// @return `true` when `key` matched a known single-value option.
+    /// @satisfies REQ-VL-012
+    static bool apply_exec_value_option(const std::string& key, const std::string& val, ExecuteProcessOptions& opts)
+    {
+        if (key == "WORKING_DIRECTORY") {
+            opts.working_dir = val;
+            return true;
+        }
+        if (key == "OUTPUT_VARIABLE") {
+            opts.out_var = val;
+            return true;
+        }
+        if (key == "ERROR_VARIABLE") {
+            opts.err_var = val;
+            return true;
+        }
+        if (key == "RESULT_VARIABLE") {
+            opts.res_var = val;
+            return true;
+        }
+        return false;
+    }
+
+    /// @brief Trim trailing ASCII whitespace from `text` in place.
+    /// @param text String to trim.
+    /// @satisfies REQ-VL-012
+    static void strip_trailing_whitespace(std::string& text) noexcept
+    {
+        while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0) {
+            text.pop_back();
+        }
+    }
+
     /// @brief Interpret `execute_process` via `POSIX` `fork` and `execvp`.
     /// @param loc Command source location.
     /// @param args Expanded command arguments.
     /// @param state Active variable scope store.
     /// @satisfies REQ-VL-012
     static void handle_execute_process(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state)
+        const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, ScriptState& state)
     {
-        std::vector<std::string> cmd;
-        std::optional<std::filesystem::path> working_dir;
-        std::string out_var;
-        std::string err_var;
-        std::string res_var;
-        bool strip_out = false;
-        bool strip_err = false;
-
-        bool reading_cmd = false;
-        for (std::size_t i = 0; i < args.size(); ++i) {
-            const std::string& tok = args[i].text;
-            if (!args[i].was_quoted) {
-                if (tok == "COMMAND") {
-                    reading_cmd = true;
-                    continue;
-                }
-                if (tok == "WORKING_DIRECTORY" && i + 1 < args.size()) {
-                    reading_cmd = false;
-                    working_dir = args[++i].text;
-                    continue;
-                }
-                if (tok == "OUTPUT_VARIABLE" && i + 1 < args.size()) {
-                    reading_cmd = false;
-                    out_var = args[++i].text;
-                    continue;
-                }
-                if (tok == "ERROR_VARIABLE" && i + 1 < args.size()) {
-                    reading_cmd = false;
-                    err_var = args[++i].text;
-                    continue;
-                }
-                if (tok == "RESULT_VARIABLE" && i + 1 < args.size()) {
-                    reading_cmd = false;
-                    res_var = args[++i].text;
-                    continue;
-                }
-                if (tok == "OUTPUT_STRIP_TRAILING_WHITESPACE") {
-                    reading_cmd = false;
-                    strip_out = true;
-                    continue;
-                }
-                if (tok == "ERROR_STRIP_TRAILING_WHITESPACE") {
-                    reading_cmd = false;
-                    strip_err = true;
-                    continue;
-                }
-            }
-            if (reading_cmd) {
-                cmd.push_back(tok);
-            } else {
-                throw_error(args[i].loc, "unexpected argument '" + tok + "' in execute_process");
-            }
-        }
-
-        const ProcessResult res = HostDiscovery::execute_process(cmd, working_dir, loc);
-        auto strip_trailing = [](std::string& text) {
-            while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r' || text.back() == '\n')) {
-                text.pop_back();
-            }
-        };
+        const ExecuteProcessOptions opts = parse_execute_process_args(args);
+        const ProcessResult res = HostDiscovery::execute_process(opts.cmd, opts.working_dir, loc);
         std::string stdout_val = res.stdout_text;
         std::string stderr_val = res.stderr_text;
-        if (strip_out) {
-            strip_trailing(stdout_val);
+        if (opts.strip_out) {
+            strip_trailing_whitespace(stdout_val);
         }
-        if (strip_err) {
-            strip_trailing(stderr_val);
+        if (opts.strip_err) {
+            strip_trailing_whitespace(stderr_val);
         }
-        if (!out_var.empty()) {
-            state.set(out_var, std::move(stdout_val));
+        if (!opts.out_var.empty()) {
+            state.set(opts.out_var, std::move(stdout_val));
         }
-        if (!err_var.empty()) {
-            state.set(err_var, std::move(stderr_val));
+        if (!opts.err_var.empty()) {
+            state.set(opts.err_var, std::move(stderr_val));
         }
-        if (!res_var.empty()) {
-            state.set(res_var, std::to_string(res.exit_code));
+        if (!opts.res_var.empty()) {
+            state.set(opts.res_var, std::to_string(res.exit_code));
         } else if (res.exit_code != 0) {
             throw_error(loc, "execute_process failed with exit code " + std::to_string(res.exit_code));
         }
@@ -1991,10 +1953,7 @@ private:
     /// @param args Expanded command arguments.
     /// @param state Active variable scope store.
     /// @satisfies REQ-VL-012
-    static void handle_file(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        ScriptState& state)
+    static void handle_file(const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, ScriptState& state)
     {
         if (args.empty()) {
             throw_error(loc, "file requires a subcommand");
@@ -2043,48 +2002,29 @@ private:
     /// @param project Target `Project` model.
     /// @param test_names Seen test name set.
     /// @satisfies REQ-VL-024
-    static void handle_add_test(
-        const ast::SourceLocation& loc,
-        const std::vector<ExpandedArg>& args,
-        Project& project,
+    static void handle_add_test(const ast::SourceLocation& loc, const std::vector<ExpandedArg>& args, Project& project,
         std::unordered_set<std::string>& test_names)
     {
         TestSpec spec;
         spec.loc = loc;
-        enum class Section : uint8_t {
-            None,
-            Name,
-            Command,
-            WorkingDir,
-        };
-        Section section = Section::None;
+        bool reading_cmd = false;
         for (std::size_t i = 0; i < args.size(); ++i) {
             const std::string& tok = args[i].text;
             if (!args[i].was_quoted) {
-                if (tok == "NAME") {
-                    section = Section::Name;
-                    continue;
-                }
                 if (tok == "COMMAND") {
-                    section = Section::Command;
+                    reading_cmd = true;
                     continue;
                 }
-                if (tok == "WORKING_DIRECTORY") {
-                    section = Section::WorkingDir;
+                if (i + 1 < args.size() && (tok == "NAME" || tok == "WORKING_DIRECTORY")) {
+                    reading_cmd = false;
+                    (tok == "NAME" ? spec.name : spec.working_directory) = args[++i].text;
                     continue;
                 }
             }
-            if (section == Section::Name) {
-                spec.name = tok;
-                section = Section::None;
-            } else if (section == Section::Command) {
-                spec.command.push_back(tok);
-            } else if (section == Section::WorkingDir) {
-                spec.working_directory = tok;
-                section = Section::None;
-            } else {
+            if (!reading_cmd) {
                 throw_error(args[i].loc, "unexpected argument '" + tok + "' in add_test");
             }
+            spec.command.push_back(tok);
         }
         if (spec.name.empty() || spec.command.empty()) {
             throw_error(loc, "add_test requires NAME and COMMAND");
@@ -2101,8 +2041,8 @@ private:
     /// @satisfies REQ-VL-010
     void verify_sources(const Project& project, const std::unordered_set<std::string>& generated) const
     {
-        for (const auto& target : project.targets) {
-            for (const auto& src : target.sources) {
+        for (const Target& target : project.targets) {
+            for (const std::string& src : target.sources) {
                 if (generated.contains(src)) {
                     continue;
                 }
@@ -2115,10 +2055,13 @@ private:
         }
     }
 
-    /// @brief Check target dependency graph acyclicity and assign topological ranks.
-    /// @param project `Project` model to validate.
+    /// @brief Build adjacency lists and in-degree counts for internal target links.
+    /// @param project `Project` model to inspect.
+    /// @param adj Output adjacency list indexed by target position.
+    /// @param in_degree Output in-degree vector indexed by target position.
     /// @satisfies REQ-VL-011
-    static void validate_acyclic_graph(Project& project)
+    static void build_dependency_graph(
+        const Project& project, std::vector<std::vector<std::size_t>>& adj, std::vector<std::size_t>& in_degree)
     {
         const std::size_t n = project.targets.size();
         std::unordered_map<std::string_view, std::size_t> name_to_idx;
@@ -2126,24 +2069,32 @@ private:
         for (std::size_t i = 0; i < n; ++i) {
             name_to_idx[project.targets[i].name] = i;
         }
-
-        std::vector<std::vector<std::size_t>> adj(n);
-        std::vector<std::size_t> in_degree(n, 0);
-
         for (std::size_t i = 0; i < n; ++i) {
-            for (const auto& link : project.targets[i].links) {
-                const auto it = name_to_idx.find(link);
+            for (const std::string& link : project.targets[i].links) {
+                const std::unordered_map<std::string_view, std::size_t>::const_iterator it = name_to_idx.find(link);
                 if (it == name_to_idx.end()) {
                     continue;
                 }
                 const std::size_t dep_idx = it->second;
                 if (dep_idx == i) {
-                    throw_error(project.targets[i].loc, "cyclic dependency on self for target '" + project.targets[i].name + "'");
+                    throw_error(project.targets[i].loc,
+                        "cyclic dependency on self for target '" + project.targets[i].name + "'");
                 }
                 adj[dep_idx].push_back(i);
                 ++in_degree[i];
             }
         }
+    }
+
+    /// @brief Check target dependency graph acyclicity and assign topological ranks.
+    /// @param project `Project` model to validate.
+    /// @satisfies REQ-VL-011
+    static void validate_acyclic_graph(Project& project)
+    {
+        const std::size_t n = project.targets.size();
+        std::vector<std::vector<std::size_t>> adj(n);
+        std::vector<std::size_t> in_degree(n, 0);
+        build_dependency_graph(project, adj, in_degree);
 
         std::queue<std::size_t> ready;
         for (std::size_t i = 0; i < n; ++i) {
@@ -2168,8 +2119,7 @@ private:
             for (std::size_t i = 0; i < n; ++i) {
                 if (in_degree[i] > 0) {
                     throw_error(
-                        project.targets[i].loc,
-                        "dependency cycle involving target '" + project.targets[i].name + "'");
+                        project.targets[i].loc, "dependency cycle involving target '" + project.targets[i].name + "'");
                 }
             }
         }

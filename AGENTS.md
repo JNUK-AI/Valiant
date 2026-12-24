@@ -10,7 +10,9 @@ This guide defines the mandatory rules for agents and contributors working in Va
 - **Zero-Orphan Traceability:** Trace every implementation file under `include/` and `src/` to a requirement or `verification/TCB.md`.
 - **Symbol-Level Binding:** Add Doxygen `///` comments and `@satisfies REQ-VL-XXX` to every C++23 declaration under `include/valiant/`.
 - **Module `DAG` Isolation:** Respect include edges declared in `ModuleDagSpec` across `ast`, `parser`, `model`, `codegen`, and `cli`.
-- **WebKit Formatting:** Format all C++23 headers, sources, tests, and fuzz targets with `clang-format -style=WebKit`. Avoid `using namespace` directives.
+- **Clean Code and `MISRA` C++:2023:** Enforce `<= 50` body lines, `<= 5` parameters, `<= 4` nesting levels, and `<= 12` cyclomatic complexity. Follow `tools/vanguard/rules/CODING_STANDARDS.md`, Rule of Zero or Five, `const` defaults, obvious `auto`, and directory-matched namespaces.
+- **WebKit Formatting:** Format all C++23 headers, sources, tests, and fuzz targets with `.clang-format` (`clang-format -style=file`). Avoid `using namespace` directives.
+- **Commit Engineering Reports:** Include a `YYYY-MM-DD-<slug>.md` report under `docs/reports/commits/` for substantive commits per Vanguard `[commit_report]` rules.
 - **Shared Verified Libraries:** Use only the C++23 standard library and `POSIX.1-2024` directly. Reuse, extend, or create extra libraries in `../victorios/userspace/libs/` with local `SysML` v2 models and proofs.
 
 ## Requirement Ownership Map
@@ -69,8 +71,10 @@ python3 tools/vanguard/vanguard.py sysml-verify . build
 python3 tools/vanguard/vanguard.py test-matrix . build
 python3 tools/vanguard/vanguard.py dag .
 python3 tools/vanguard/vanguard.py format .
+python3 tools/vanguard/vanguard.py code-standards .
 python3 tools/vanguard/vanguard.py doxygen . build
 python3 tools/vanguard/vanguard.py ste100 . build
+python3 tools/vanguard/vanguard.py commit-report . --rev HEAD
 python3 tools/vanguard/vanguard.py coverage . build
 python3 tools/vanguard/vanguard.py sanitisers . build
 ```
@@ -83,5 +87,5 @@ python3 tools/vanguard/vanguard.py sanitisers . build
 - **Three-Query Rigour:** Give every `Z3` obligation an `unsat` counterexample, a `sat` witness, and a `sat` relaxed-mutant check.
 - **State-Space Model Check:** Keep `verification/tla/ValiantPipeline.tla` and its `.cfg` file green under `TLC`.
 - **`TCB` Accuracy:** Keep `verification/TCB.md` accurate and minimal so `strict_tcb_paths = true` passes.
-- **Commit and Source Conventions:** Follow [CONTRIBUTING.md](CONTRIBUTING.md) for external source citations, Conventional Commits, and `.githooks/commit-msg` setup.
+- **Commit and Source Conventions:** Follow [CONTRIBUTING.md](CONTRIBUTING.md) for external source citations, Conventional Commits, commit engineering reports, and `.githooks/` setup.
 - **`SysML` Hygiene:** Avoid `block`, `struct`, and `state machine` keywords outside comments. Avoid reserved feature names (`state`, `frame`, `standard`, `message`, `done`). Use `assert satisfy requirement` for every satisfaction link.

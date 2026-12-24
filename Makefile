@@ -78,8 +78,10 @@ test: all
 verify: test
 	$(PYTHON) tools/vanguard/vanguard.py format .
 	$(PYTHON) tools/vanguard/vanguard.py dag .
+	$(PYTHON) tools/vanguard/vanguard.py code-standards .
 	$(PYTHON) tools/vanguard/vanguard.py doxygen . $(BUILD_DIR)
 	$(PYTHON) tools/vanguard/vanguard.py ste100 . $(BUILD_DIR)
+	$(PYTHON) tools/vanguard/vanguard.py commit-report . --rev HEAD
 	$(PYTHON) tools/vanguard/vanguard.py sysml-verify . $(BUILD_DIR)
 
 clean:

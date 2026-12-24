@@ -19,12 +19,30 @@ public:
     std::size_t unquoted = 0;
     std::size_t bracket = 0;
 
-    void visit(const valiant::ast::File&) override { ++files; }
-    void visit(const valiant::ast::Command&) override { ++commands; }
-    void visit(const valiant::ast::Argument&) override { ++args; }
-    void visit(const valiant::ast::QuotedArgument&) override { ++quoted; }
-    void visit(const valiant::ast::UnquotedArgument&) override { ++unquoted; }
-    void visit(const valiant::ast::BracketArgument&) override { ++bracket; }
+    void visit(const valiant::ast::File&) override
+    {
+        ++files;
+    }
+    void visit(const valiant::ast::Command&) override
+    {
+        ++commands;
+    }
+    void visit(const valiant::ast::Argument&) override
+    {
+        ++args;
+    }
+    void visit(const valiant::ast::QuotedArgument&) override
+    {
+        ++quoted;
+    }
+    void visit(const valiant::ast::UnquotedArgument&) override
+    {
+        ++unquoted;
+    }
+    void visit(const valiant::ast::BracketArgument&) override
+    {
+        ++bracket;
+    }
 };
 
 TEST(Phase1Parser, ParsesBasicCommandsAndComments)
@@ -171,8 +189,9 @@ TEST(Phase1Parser, HandlesNestedParenthesesAndLineContinuation)
 
 TEST(Phase1Parser, HandlesQuotedCommandNameBoundedVarRefAndBracketEscapeRoundTrip)
 {
-    const std::string src = "\"my_cmd\"(${} \"${unclosed\n\" \\[=[not_bracket]=] pre\"a\\tb\"post b\"\\\"\"c \"\\${x\\ty}\")\n"
-                            "next_cmd(ok)\n";
+    const std::string src
+        = "\"my_cmd\"(${} \"${unclosed\n\" \\[=[not_bracket]=] pre\"a\\tb\"post b\"\\\"\"c \"\\${x\\ty}\")\n"
+          "next_cmd(ok)\n";
     valiant::parser::Parser p1(src, "edge.cmake");
     const valiant::ast::File f1 = p1.parse();
 

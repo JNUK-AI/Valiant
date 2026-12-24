@@ -30,9 +30,7 @@ public:
     /// @param build_dir Build directory receiving the generated `Makefile`.
     /// @return Complete `Makefile` text starting with `.POSIX:`.
     /// @satisfies REQ-VL-013
-    std::string generate(
-        const model::Project& project,
-        const std::filesystem::path& source_dir = ".",
+    std::string generate(const model::Project& project, const std::filesystem::path& source_dir = ".",
         const std::filesystem::path& build_dir = ".") const
     {
         const std::filesystem::path abs_src = std::filesystem::weakly_canonical(source_dir);
@@ -44,7 +42,7 @@ public:
 
         std::vector<const model::Target*> ordered_targets;
         ordered_targets.reserve(project.targets.size());
-        for (const auto& target : project.targets) {
+        for (const model::Target& target : project.targets) {
             ordered_targets.push_back(&target);
         }
         std::sort(ordered_targets.begin(), ordered_targets.end(), [](const model::Target* a, const model::Target* b) {
@@ -54,15 +52,16 @@ public:
             return a->name < b->name;
         });
 
+        const EmitPaths paths { abs_src, abs_build, src_from_build };
         std::ostringstream out;
         emit_header(out, project);
         emit_target_variables(out, project, ordered_targets, src_from_build);
         emit_all_target(out, project, ordered_targets);
         emit_target_rules(out, project, ordered_targets);
-        emit_compile_rules(out, project, ordered_targets, abs_src, abs_build, src_from_build);
-        emit_custom_rules(out, project, abs_src, abs_build, src_from_build);
+        emit_compile_rules(out, project, ordered_targets, paths);
+        emit_custom_rules(out, project, paths);
         emit_test_rule(out, project);
-        emit_lifecycle_rules(out, project, ordered_targets, abs_src, abs_build, src_from_build);
+        emit_lifecycle_rules(out, project, ordered_targets, paths);
         return out.str();
     }
 
@@ -79,8 +78,9 @@ public:
             return "lib" + target.name + ".a";
         case model::TargetType::SharedLibrary:
             return "lib" + target.name + ".so";
+        default:
+            return target.name;
         }
-        return target.name;
     }
 
     /// @brief Map a target name and relative source path to a `build/` object path.
@@ -92,7 +92,7 @@ public:
     {
         const std::filesystem::path norm = std::filesystem::path(source_path).lexically_normal();
         std::filesystem::path sanitized;
-        for (const auto& part : norm) {
+        for (const std::filesystem::path& part : norm) {
             const std::string s = part.string();
             if (s.empty() || s == "." || part == norm.root_name() || part == norm.root_directory()) {
                 continue;
@@ -133,10 +133,7 @@ public:
                 continue;
             }
             escaped.push_back(c);
-            const bool is_safe = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-                || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '/'
-                || c == ':' || c == '=' || c == '+' || c == '-';
-            if (!is_safe) {
+            if (!is_safe_shell_char(c)) {
                 safe = false;
             }
         }
@@ -158,6 +155,29 @@ public:
     }
 
 private:
+    /// @brief Canonical source and build path bundle shared across emission helpers.
+    /// @satisfies REQ-VL-013
+    struct EmitPaths {
+        /// @brief Canonical source root path.
+        /// @satisfies REQ-VL-013
+        std::filesystem::path abs_src;
+        /// @brief Canonical build root path.
+        /// @satisfies REQ-VL-013
+        std::filesystem::path abs_build;
+        /// @brief Relative path from build directory to source directory.
+        /// @satisfies REQ-VL-013
+        std::filesystem::path src_from_build;
+    };
+
+    /// @brief Return whether `c` is safe unquoted inside a `POSIX` shell token.
+    /// @param c Character to inspect.
+    /// @return `true` when `c` needs no shell quoting.
+    /// @satisfies REQ-VL-022
+    static bool is_safe_shell_char(char c) noexcept
+    {
+        return std::isalnum(static_cast<unsigned char>(c)) != 0
+            || std::string_view("_./:=+-").find(c) != std::string_view::npos;
+    }
     /// @brief Return whether a source file path is a `C` source.
     /// @param source_path Source file path to inspect.
     /// @return `true` when the extension equals `.c`.
@@ -221,19 +241,13 @@ private:
     /// @brief Normalise a custom rule output or dependency path relative to `build_dir`.
     /// @param raw_path Raw path or target name.
     /// @param project `Project` model context.
-    /// @param abs_src Absolute source directory path.
-    /// @param abs_build Absolute build directory path.
-    /// @param src_from_build Relative path from build directory to source directory.
+    /// @param paths Source and build directory path bundle.
     /// @return Normalised `Makefile` path or target name.
     /// @satisfies REQ-VL-022
     static std::string normalize_make_path(
-        std::string_view raw_path,
-        const model::Project& project,
-        const std::filesystem::path& abs_src,
-        const std::filesystem::path& abs_build,
-        const std::filesystem::path& src_from_build)
+        std::string_view raw_path, const model::Project& project, const EmitPaths& paths)
     {
-        for (const auto& ct : project.custom_targets) {
+        for (const model::CustomTarget& ct : project.custom_targets) {
             if (ct.name == raw_path) {
                 return ct.name;
             }
@@ -243,13 +257,13 @@ private:
         }
         const std::filesystem::path p(raw_path);
         if (p.is_absolute()) {
-            const std::filesystem::path rel_build = p.lexically_relative(abs_build);
+            const std::filesystem::path rel_build = p.lexically_relative(paths.abs_build);
             if (!rel_build.empty() && !rel_build.generic_string().starts_with("..")) {
                 return rel_build.generic_string();
             }
-            const std::filesystem::path rel_src = p.lexically_relative(abs_src);
+            const std::filesystem::path rel_src = p.lexically_relative(paths.abs_src);
             if (!rel_src.empty() && !rel_src.generic_string().starts_with("..")) {
-                return rebase_path(rel_src.generic_string(), src_from_build);
+                return rebase_path(rel_src.generic_string(), paths.src_from_build);
             }
         }
         return p.lexically_normal().generic_string();
@@ -260,9 +274,7 @@ private:
     /// @param working_dir Optional working directory override.
     /// @return Formatted shell recipe line.
     /// @satisfies REQ-VL-022
-    static std::string format_command(
-        const std::vector<std::string>& tokens,
-        const std::string& working_dir)
+    static std::string format_command(const std::vector<std::string>& tokens, const std::string& working_dir)
     {
         std::string line;
         if (!working_dir.empty()) {
@@ -279,64 +291,82 @@ private:
         return line;
     }
 
+    /// @brief Accumulator state used while traversing transitive link dependencies.
+    /// @satisfies REQ-VL-014
+    struct LinkTraversalState {
+        /// @brief Discovered internal targets.
+        /// @satisfies REQ-VL-014
+        std::vector<const model::Target*> internal;
+        /// @brief Discovered external library flags.
+        /// @satisfies REQ-VL-014
+        std::vector<std::string> external;
+        /// @brief Deduplication set for internal targets.
+        /// @satisfies REQ-VL-014
+        std::unordered_set<std::string> seen_internal;
+        /// @brief Deduplication set for external libraries.
+        /// @satisfies REQ-VL-014
+        std::unordered_set<std::string> seen_external;
+        /// @brief Breadth-first traversal queue.
+        /// @satisfies REQ-VL-014
+        std::queue<const model::Target*> work;
+    };
+
+    /// @brief Record one batch of link items into traversal state.
+    /// @param project `Project` model.
+    /// @param items Link item identifiers to inspect.
+    /// @param state Mutable traversal state.
+    /// @satisfies REQ-VL-014
+    static void enqueue_link_items(
+        const model::Project& project, const std::vector<std::string>& items, LinkTraversalState& state)
+    {
+        for (const std::string& item : items) {
+            if (const model::Target* dep = project.find_target(item)) {
+                if (state.seen_internal.insert(item).second) {
+                    state.internal.push_back(dep);
+                    state.work.push(dep);
+                }
+                continue;
+            }
+            if (const model::ImportedTarget* imp = project.find_imported_target(item)) {
+                for (const std::string& lib : imp->links) {
+                    if (state.seen_external.insert(lib).second) {
+                        state.external.push_back(lib);
+                    }
+                }
+                continue;
+            }
+            if (state.seen_external.insert(item).second) {
+                state.external.push_back(item);
+            }
+        }
+    }
+
     /// @brief Collect transitive internal and external link items in link order.
     /// @param project `Project` model.
     /// @param target Root target to resolve links for.
     /// @return Ordered list of link items (consumers before dependencies).
     /// @satisfies REQ-VL-014
-    static std::vector<std::string> collect_transitive_links(
-        const model::Project& project,
-        const model::Target& target)
+    static std::vector<std::string> collect_transitive_links(const model::Project& project, const model::Target& target)
     {
-        std::vector<const model::Target*> internal;
-        std::vector<std::string> external;
-        std::unordered_set<std::string> seen_internal;
-        std::unordered_set<std::string> seen_external;
-        std::queue<const model::Target*> work;
-
-        auto push_items = [&](const std::vector<std::string>& items) {
-            for (const auto& item : items) {
-                if (const model::Target* dep = project.find_target(item)) {
-                    if (seen_internal.insert(item).second) {
-                        internal.push_back(dep);
-                        work.push(dep);
-                    }
-                } else if (const model::ImportedTarget* imp = project.find_imported_target(item)) {
-                    for (const auto& lib : imp->links) {
-                        if (seen_external.insert(lib).second) {
-                            external.push_back(lib);
-                        }
-                    }
-                } else if (seen_external.insert(item).second) {
-                    external.push_back(item);
-                }
-            }
-        };
-
-        push_items(target.links);
-        while (!work.empty()) {
-            const model::Target* dep = work.front();
-            work.pop();
-            if (dep->type == model::TargetType::StaticLibrary) {
-                push_items(dep->links);
-            } else {
-                push_items(dep->public_links);
-            }
+        LinkTraversalState state;
+        enqueue_link_items(project, target.links, state);
+        while (!state.work.empty()) {
+            const model::Target* dep = state.work.front();
+            state.work.pop();
+            enqueue_link_items(
+                project, dep->type == model::TargetType::StaticLibrary ? dep->links : dep->public_links, state);
         }
 
-        std::sort(internal.begin(), internal.end(), [](const model::Target* a, const model::Target* b) {
-            if (a->topo_order != b->topo_order) {
-                return a->topo_order > b->topo_order;
-            }
-            return a->name < b->name;
+        std::sort(state.internal.begin(), state.internal.end(), [](const model::Target* a, const model::Target* b) {
+            return (a->topo_order != b->topo_order) ? (a->topo_order > b->topo_order) : (a->name < b->name);
         });
 
         std::vector<std::string> result;
-        result.reserve(internal.size() + external.size());
-        for (const model::Target* dep : internal) {
+        result.reserve(state.internal.size() + state.external.size());
+        for (const model::Target* dep : state.internal) {
             result.push_back(dep->name);
         }
-        for (const auto& ext : external) {
+        for (const std::string& ext : state.external) {
             result.push_back(ext);
         }
         return result;
@@ -349,32 +379,30 @@ private:
     /// @return Ordered list of rebased include directories.
     /// @satisfies REQ-VL-014
     static std::vector<std::string> collect_target_includes(
-        const model::Project& project,
-        const model::Target& target,
-        const std::filesystem::path& src_from_build)
+        const model::Project& project, const model::Target& target, const std::filesystem::path& src_from_build)
     {
         std::vector<std::string> result;
         std::unordered_set<std::string> seen_dirs;
-        auto add_dir = [&](const std::string& dir) {
+        const auto add_dir = [&](const std::string& dir) {
             const std::string rebased = rebase_path(dir, src_from_build);
             if (seen_dirs.insert(rebased).second) {
                 result.push_back(rebased);
             }
         };
 
-        for (const auto& dir : target.include_dirs) {
+        for (const std::string& dir : target.include_dirs) {
             add_dir(dir);
         }
-        for (const auto& link : target.links) {
+        for (const std::string& link : target.links) {
             if (const model::ImportedTarget* imp = project.find_imported_target(link)) {
-                for (const auto& dir : imp->include_dirs) {
+                for (const std::string& dir : imp->include_dirs) {
                     add_dir(dir);
                 }
             }
         }
-        for (const auto& link : collect_transitive_links(project, target)) {
+        for (const std::string& link : collect_transitive_links(project, target)) {
             if (const model::Target* dep = project.find_target(link)) {
-                for (const auto& dir : dep->public_include_dirs) {
+                for (const std::string& dir : dep->public_include_dirs) {
                     add_dir(dir);
                 }
             }
@@ -387,14 +415,12 @@ private:
     /// @param target Target to resolve options for.
     /// @return Ordered list of compiler option strings.
     /// @satisfies REQ-VL-022
-    static std::vector<std::string> collect_compile_options(
-        const model::Project& project,
-        const model::Target& target)
+    static std::vector<std::string> collect_compile_options(const model::Project& project, const model::Target& target)
     {
         std::vector<std::string> opts = target.compile_options;
-        for (const auto& link : collect_transitive_links(project, target)) {
+        for (const std::string& link : collect_transitive_links(project, target)) {
             if (const model::Target* dep = project.find_target(link)) {
-                for (const auto& opt : dep->public_compile_options) {
+                for (const std::string& opt : dep->public_compile_options) {
                     opts.push_back(opt);
                 }
             }
@@ -409,14 +435,14 @@ private:
     /// @satisfies REQ-VL-014
     static bool target_uses_cxx(const model::Project& project, const model::Target& target)
     {
-        for (const auto& src : target.sources) {
+        for (const std::string& src : target.sources) {
             if (is_cxx_source(src)) {
                 return true;
             }
         }
-        for (const auto& link : collect_transitive_links(project, target)) {
+        for (const std::string& link : collect_transitive_links(project, target)) {
             if (const model::Target* dep = project.find_target(link)) {
-                for (const auto& src : dep->sources) {
+                for (const std::string& src : dep->sources) {
                     if (is_cxx_source(src)) {
                         return true;
                     }
@@ -452,28 +478,25 @@ private:
     /// @param targets Targets sorted in topological order.
     /// @param src_from_build Relative path from build directory to source directory.
     /// @satisfies REQ-VL-016
-    static void emit_target_variables(
-        std::ostringstream& out,
-        const model::Project& project,
-        const std::vector<const model::Target*>& targets,
-        const std::filesystem::path& src_from_build)
+    static void emit_target_variables(std::ostringstream& out, const model::Project& project,
+        const std::vector<const model::Target*>& targets, const std::filesystem::path& src_from_build)
     {
         for (const model::Target* target : targets) {
             const std::string prefix = macro_prefix(target->name);
             out << prefix << "_SOURCES :::=";
-            for (const auto& src : target->sources) {
+            for (const std::string& src : target->sources) {
                 out << " " << rebase_path(src, src_from_build);
             }
             out << "\n";
 
             out << prefix << "_OBJECTS :::=";
-            for (const auto& src : target->sources) {
+            for (const std::string& src : target->sources) {
                 out << " " << object_path_for(target->name, src);
             }
             out << "\n";
 
             out << prefix << "_INCLUDES :::=";
-            for (const auto& inc : collect_target_includes(project, *target, src_from_build)) {
+            for (const std::string& inc : collect_target_includes(project, *target, src_from_build)) {
                 out << " -I" << inc;
             }
             out << "\n";
@@ -481,7 +504,7 @@ private:
             const std::vector<std::string> opts = collect_compile_options(project, *target);
             if (!opts.empty()) {
                 out << prefix << "_COMPILE_OPTIONS :::=";
-                for (const auto& opt : opts) {
+                for (const std::string& opt : opts) {
                     out << " " << shell_quote(opt);
                 }
                 out << "\n";
@@ -496,18 +519,61 @@ private:
     /// @param targets Targets sorted in topological order.
     /// @satisfies REQ-VL-013
     static void emit_all_target(
-        std::ostringstream& out,
-        const model::Project& project,
-        const std::vector<const model::Target*>& targets)
+        std::ostringstream& out, const model::Project& project, const std::vector<const model::Target*>& targets)
     {
         out << "all:";
         for (const model::Target* target : targets) {
             out << " " << artifact_name(*target);
         }
-        for (const auto& ct : project.custom_targets) {
+        for (const model::CustomTarget& ct : project.custom_targets) {
             if (ct.all) {
                 out << " " << ct.name;
             }
+        }
+        out << "\n\n";
+    }
+
+    /// @brief Emit link or archive rule for one build target.
+    /// @param out Output stream.
+    /// @param project `Project` model.
+    /// @param target Target descriptor to emit.
+    /// @satisfies REQ-VL-015
+    static void emit_single_target_rule(
+        std::ostringstream& out, const model::Project& project, const model::Target& target)
+    {
+        const std::string prefix = macro_prefix(target.name);
+        std::vector<std::string> internal_deps;
+        std::vector<std::string> link_inputs;
+        bool has_shared_dep = false;
+        for (const std::string& link : collect_transitive_links(project, target)) {
+            if (const model::Target* dep = project.find_target(link)) {
+                const std::string dep_art = artifact_name(*dep);
+                internal_deps.push_back(dep_art);
+                link_inputs.push_back(dep_art);
+                has_shared_dep = has_shared_dep || dep->type == model::TargetType::SharedLibrary;
+            } else {
+                link_inputs.push_back("-l" + link);
+            }
+        }
+        out << artifact_name(target) << ": $(" << prefix << "_OBJECTS)";
+        for (const std::string& dep : internal_deps) {
+            out << " " << dep;
+        }
+        out << "\n";
+        if (target.type == model::TargetType::StaticLibrary) {
+            out << "\t$(AR) rcs $@ $(" << prefix << "_OBJECTS)\n\n";
+            return;
+        }
+        out << "\t" << (target_uses_cxx(project, target) ? "$(CXX) $(CXXFLAGS)" : "$(CC) $(CFLAGS)");
+        if (target.type == model::TargetType::SharedLibrary) {
+            out << " -shared -fPIC";
+        }
+        if (has_shared_dep) {
+            out << " -Wl,-rpath,'$$ORIGIN'";
+        }
+        out << " -o $@ $(" << prefix << "_OBJECTS)";
+        for (const std::string& li : link_inputs) {
+            out << " " << li;
         }
         out << "\n\n";
     }
@@ -518,164 +584,115 @@ private:
     /// @param targets Targets sorted in topological order.
     /// @satisfies REQ-VL-015
     static void emit_target_rules(
-        std::ostringstream& out,
-        const model::Project& project,
-        const std::vector<const model::Target*>& targets)
+        std::ostringstream& out, const model::Project& project, const std::vector<const model::Target*>& targets)
     {
         for (const model::Target* target : targets) {
-            const std::string prefix = macro_prefix(target->name);
-            const std::string artifact = artifact_name(*target);
-
-            std::vector<std::string> internal_deps;
-            std::vector<std::string> link_inputs;
-            bool has_shared_dep = false;
-
-            for (const auto& link : collect_transitive_links(project, *target)) {
-                if (const model::Target* dep = project.find_target(link)) {
-                    const std::string dep_art = artifact_name(*dep);
-                    internal_deps.push_back(dep_art);
-                    link_inputs.push_back(dep_art);
-                    if (dep->type == model::TargetType::SharedLibrary) {
-                        has_shared_dep = true;
-                    }
-                } else {
-                    link_inputs.push_back("-l" + link);
-                }
-            }
-
-            out << artifact << ": $(" << prefix << "_OBJECTS)";
-            for (const auto& dep : internal_deps) {
-                out << " " << dep;
-            }
-            out << "\n";
-
-            if (target->type == model::TargetType::StaticLibrary) {
-                out << "\t$(AR) rcs $@ $(" << prefix << "_OBJECTS)\n\n";
-                continue;
-            }
-
-            const std::string linker = target_uses_cxx(project, *target) ? "$(CXX) $(CXXFLAGS)" : "$(CC) $(CFLAGS)";
-            out << "\t" << linker;
-            if (target->type == model::TargetType::SharedLibrary) {
-                out << " -shared -fPIC";
-            }
-            if (has_shared_dep) {
-                out << " -Wl,-rpath,'$$ORIGIN'";
-            }
-            out << " -o $@ $(" << prefix << "_OBJECTS)";
-            for (const auto& li : link_inputs) {
-                out << " " << li;
-            }
-            out << "\n\n";
+            emit_single_target_rule(out, project, *target);
         }
+    }
+
+    /// @brief Emit one object compile rule for a single source file.
+    /// @param out Output stream.
+    /// @param project `Project` model.
+    /// @param target Owning target descriptor.
+    /// @param src Source path relative to the project root.
+    /// @param paths Source and build directory path bundle.
+    /// @satisfies REQ-VL-017
+    static void emit_source_compile_rule(std::ostringstream& out, const model::Project& project,
+        const model::Target& target, const std::string& src, const EmitPaths& paths)
+    {
+        if (!is_supported_source(src)) {
+            throw std::runtime_error(target.loc.file + ":" + std::to_string(target.loc.line) + ":"
+                + std::to_string(target.loc.column) + ": unsupported source extension for '" + src + "'");
+        }
+        const std::string prefix = macro_prefix(target.name);
+        const std::string rebased_src = rebase_path(src, paths.src_from_build);
+        out << object_path_for(target.name, src) << ": " << rebased_src;
+        for (const std::string& hdr : target.header_deps) {
+            out << " " << normalize_make_path(hdr, project, paths);
+        }
+        out << "\n\t@mkdir -p $(@D)\n";
+        out << (is_c_source(src) ? "\t$(CC) $(CFLAGS)"
+                                 : (is_asm_source(src) ? "\t$(AS) $(ASFLAGS)" : "\t$(CXX) $(CXXFLAGS)"));
+        if (target.type == model::TargetType::SharedLibrary) {
+            out << " -fPIC";
+        }
+        if (!collect_compile_options(project, target).empty()) {
+            out << " $(" << prefix << "_COMPILE_OPTIONS)";
+        }
+        const std::unordered_map<std::string, std::vector<std::string>>::const_iterator it
+            = project.source_compile_options.find(src);
+        if (it != project.source_compile_options.end()) {
+            for (const std::string& opt : it->second) {
+                out << " " << shell_quote(opt);
+            }
+        }
+        out << " $(" << prefix << "_INCLUDES) -c " << rebased_src << " -o $@\n\n";
     }
 
     /// @brief Emit explicit `POSIX.1-2024` object compile rules using `$(@D)`.
     /// @param out Output stream.
     /// @param project `Project` model.
     /// @param targets Targets sorted in topological order.
-    /// @param abs_src Absolute source directory path.
-    /// @param abs_build Absolute build directory path.
-    /// @param src_from_build Relative path from build directory to source directory.
+    /// @param paths Source and build directory path bundle.
     /// @satisfies REQ-VL-017
-    static void emit_compile_rules(
-        std::ostringstream& out,
-        const model::Project& project,
-        const std::vector<const model::Target*>& targets,
-        const std::filesystem::path& abs_src,
-        const std::filesystem::path& abs_build,
-        const std::filesystem::path& src_from_build)
+    static void emit_compile_rules(std::ostringstream& out, const model::Project& project,
+        const std::vector<const model::Target*>& targets, const EmitPaths& paths)
     {
         for (const model::Target* target : targets) {
-            const std::string prefix = macro_prefix(target->name);
-            const bool is_shared = target->type == model::TargetType::SharedLibrary;
-            const bool has_opts = !collect_compile_options(project, *target).empty();
-
-            for (const auto& src : target->sources) {
-                if (!is_supported_source(src)) {
-                    throw std::runtime_error(
-                        target->loc.file + ":" + std::to_string(target->loc.line) + ":"
-                        + std::to_string(target->loc.column) + ": unsupported source extension for '" + src + "'");
-                }
-                const std::string rebased_src = rebase_path(src, src_from_build);
-                const std::string obj = object_path_for(target->name, src);
-
-                out << obj << ": " << rebased_src;
-                for (const auto& hdr : target->header_deps) {
-                    out << " " << normalize_make_path(hdr, project, abs_src, abs_build, src_from_build);
-                }
-                out << "\n";
-                out << "\t@mkdir -p $(@D)\n";
-                if (is_c_source(src)) {
-                    out << "\t$(CC) $(CFLAGS)";
-                } else if (is_asm_source(src)) {
-                    out << "\t$(AS) $(ASFLAGS)";
-                } else {
-                    out << "\t$(CXX) $(CXXFLAGS)";
-                }
-                if (is_shared) {
-                    out << " -fPIC";
-                }
-                if (has_opts) {
-                    out << " $(" << prefix << "_COMPILE_OPTIONS)";
-                }
-                if (const auto it = project.source_compile_options.find(src);
-                    it != project.source_compile_options.end()) {
-                    for (const auto& opt : it->second) {
-                        out << " " << shell_quote(opt);
-                    }
-                }
-                out << " $(" << prefix << "_INCLUDES) -c " << rebased_src << " -o $@\n\n";
+            for (const std::string& src : target->sources) {
+                emit_source_compile_rule(out, project, *target, src, paths);
             }
+        }
+    }
+
+    /// @brief Emit custom command rules with quoted `POSIX` recipes.
+    /// @param out Output stream.
+    /// @param project `Project` model.
+    /// @param paths Source and build directory path bundle.
+    /// @satisfies REQ-VL-022
+    static void emit_custom_commands(std::ostringstream& out, const model::Project& project, const EmitPaths& paths)
+    {
+        for (const model::CustomCommand& cc : project.custom_commands) {
+            for (std::size_t i = 0; i < cc.outputs.size(); ++i) {
+                if (i > 0) {
+                    out << " ";
+                }
+                out << normalize_make_path(cc.outputs[i], project, paths);
+            }
+            out << ":";
+            for (const std::string& dep : cc.depends) {
+                out << " " << normalize_make_path(dep, project, paths);
+            }
+            out << "\n\t@mkdir -p $(@D)\n";
+            if (!cc.comment.empty()) {
+                out << "\t@printf '%s\\n' " << shell_quote(cc.comment) << "\n";
+            }
+            for (const std::vector<std::string>& cmd : cc.commands) {
+                out << "\t" << format_command(cmd, cc.working_directory) << "\n";
+            }
+            out << "\n";
         }
     }
 
     /// @brief Emit custom command and custom target rules with quoted recipes.
     /// @param out Output stream.
     /// @param project `Project` model.
-    /// @param abs_src Absolute source directory path.
-    /// @param abs_build Absolute build directory path.
-    /// @param src_from_build Relative path from build directory to source directory.
+    /// @param paths Source and build directory path bundle.
     /// @satisfies REQ-VL-022
-    static void emit_custom_rules(
-        std::ostringstream& out,
-        const model::Project& project,
-        const std::filesystem::path& abs_src,
-        const std::filesystem::path& abs_build,
-        const std::filesystem::path& src_from_build)
+    static void emit_custom_rules(std::ostringstream& out, const model::Project& project, const EmitPaths& paths)
     {
-        for (const auto& cc : project.custom_commands) {
-            for (std::size_t i = 0; i < cc.outputs.size(); ++i) {
-                if (i > 0) {
-                    out << " ";
-                }
-                out << normalize_make_path(cc.outputs[i], project, abs_src, abs_build, src_from_build);
-            }
-            out << ":";
-            for (const auto& dep : cc.depends) {
-                out << " " << normalize_make_path(dep, project, abs_src, abs_build, src_from_build);
-            }
-            out << "\n";
-            out << "\t@mkdir -p $(@D)\n";
-            if (!cc.comment.empty()) {
-                out << "\t@printf '%s\\n' " << shell_quote(cc.comment) << "\n";
-            }
-            for (const auto& cmd : cc.commands) {
-                out << "\t" << format_command(cmd, cc.working_directory) << "\n";
-            }
-            out << "\n";
-        }
-
-        for (const auto& ct : project.custom_targets) {
+        emit_custom_commands(out, project, paths);
+        for (const model::CustomTarget& ct : project.custom_targets) {
             out << ct.name << ":";
-            for (const auto& dep : ct.depends) {
-                out << " " << normalize_make_path(dep, project, abs_src, abs_build, src_from_build);
+            for (const std::string& dep : ct.depends) {
+                out << " " << normalize_make_path(dep, project, paths);
             }
             out << "\n";
             if (!ct.comment.empty()) {
                 out << "\t@printf '%s\\n' " << shell_quote(ct.comment) << "\n";
             }
-            for (const auto& cmd : ct.commands) {
+            for (const std::vector<std::string>& cmd : ct.commands) {
                 out << "\t" << format_command(cmd, ct.working_directory) << "\n";
             }
             out << "\n";
@@ -692,7 +709,7 @@ private:
             return;
         }
         out << "test:\n";
-        for (const auto& t : project.tests) {
+        for (const model::TestSpec& t : project.tests) {
             out << "\t@printf 'Running test %s...\\n' " << shell_quote(t.name) << "\n";
             std::vector<std::string> cmd = t.command;
             if (!cmd.empty()) {
@@ -710,26 +727,19 @@ private:
     /// @param out Output stream.
     /// @param project `Project` model.
     /// @param targets Targets sorted in topological order.
-    /// @param abs_src Absolute source directory path.
-    /// @param abs_build Absolute build directory path.
-    /// @param src_from_build Relative path from build directory to source directory.
+    /// @param paths Source and build directory path bundle.
     /// @satisfies REQ-VL-013
-    static void emit_lifecycle_rules(
-        std::ostringstream& out,
-        const model::Project& project,
-        const std::vector<const model::Target*>& targets,
-        const std::filesystem::path& abs_src,
-        const std::filesystem::path& abs_build,
-        const std::filesystem::path& src_from_build)
+    static void emit_lifecycle_rules(std::ostringstream& out, const model::Project& project,
+        const std::vector<const model::Target*>& targets, const EmitPaths& paths)
     {
         out << "clean:\n";
         out << "\trm -rf build";
         for (const model::Target* target : targets) {
             out << " " << artifact_name(*target);
         }
-        for (const auto& cc : project.custom_commands) {
-            for (const auto& raw_out : cc.outputs) {
-                const std::string norm = normalize_make_path(raw_out, project, abs_src, abs_build, src_from_build);
+        for (const model::CustomCommand& cc : project.custom_commands) {
+            for (const std::string& raw_out : cc.outputs) {
+                const std::string norm = normalize_make_path(raw_out, project, paths);
                 const std::filesystem::path np(norm);
                 if (!np.is_absolute() && !norm.starts_with("..")) {
                     out << " " << norm;
@@ -739,7 +749,7 @@ private:
         out << "\n\n";
 
         out << ".PHONY: all clean";
-        for (const auto& ct : project.custom_targets) {
+        for (const model::CustomTarget& ct : project.custom_targets) {
             out << " " << ct.name;
         }
         if (project.testing_enabled && !project.tests.empty()) {

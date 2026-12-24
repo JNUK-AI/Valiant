@@ -41,6 +41,29 @@ public:
     /// @param node `BracketArgument` node to inspect.
     /// @satisfies REQ-VL-003
     virtual void visit(const BracketArgument& node) = 0;
+
+protected:
+    /// @brief Construct a default `AstVisitor` base instance.
+    /// @satisfies REQ-VL-003
+    AstVisitor() = default;
+
+    /// @brief Copy-construct an `AstVisitor` base instance.
+    /// @satisfies REQ-VL-003
+    AstVisitor(const AstVisitor&) = default;
+
+    /// @brief Copy-assign an `AstVisitor` base instance.
+    /// @return Reference to this visitor.
+    /// @satisfies REQ-VL-003
+    AstVisitor& operator=(const AstVisitor&) = default;
+
+    /// @brief Move-construct an `AstVisitor` base instance.
+    /// @satisfies REQ-VL-003
+    AstVisitor(AstVisitor&&) = default;
+
+    /// @brief Move-assign an `AstVisitor` base instance.
+    /// @return Reference to this visitor.
+    /// @satisfies REQ-VL-003
+    AstVisitor& operator=(AstVisitor&&) = default;
 };
 
 /// @brief Dispatch an `Argument` node to the matching `AstVisitor` method.
@@ -59,7 +82,7 @@ inline void accept(const Argument& arg, AstVisitor& visitor)
 inline void accept(const Command& cmd, AstVisitor& visitor)
 {
     visitor.visit(cmd);
-    for (const auto& arg : cmd.args) {
+    for (const Argument& arg : cmd.args) {
         visitor.visit(arg);
         accept(arg, visitor);
     }
@@ -72,7 +95,7 @@ inline void accept(const Command& cmd, AstVisitor& visitor)
 inline void accept(const File& file, AstVisitor& visitor)
 {
     visitor.visit(file);
-    for (const auto& cmd : file.commands) {
+    for (const Command& cmd : file.commands) {
         accept(cmd, visitor);
     }
 }

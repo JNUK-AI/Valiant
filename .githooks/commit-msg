@@ -18,3 +18,6 @@ if ! printf '%s\n' "$subject" | LC_ALL=C grep -Eq "^($types)$scope!?: [^[:space:
         'See CONTRIBUTING.md for the commit convention.' >&2
     exit 1
 fi
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+python3 "$REPO_ROOT/tools/vanguard/vanguard.py" commit-report "$REPO_ROOT" --staged --commit-msg-file "$1"

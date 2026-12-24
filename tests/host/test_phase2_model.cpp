@@ -32,7 +32,10 @@ public:
         ofs << "int x = 0;\n";
     }
 
-    const std::filesystem::path& path() const { return path_; }
+    const std::filesystem::path& path() const
+    {
+        return path_;
+    }
 
 private:
     std::filesystem::path path_;
@@ -389,32 +392,33 @@ TEST(Phase2Model, DiscoversHostPackagesProgramsConfiguresAndExecutes)
         ofs << "NAME=@PROJ_TAG@ DOLLAR=${PROJ_TAG}\n";
     }
 
-    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
-                              "project(HostDisc LANGUAGES CXX)\n"
-                              "find_package(GTest REQUIRED)\n"
-                              "find_package(Python3 REQUIRED COMPONENTS Interpreter)\n"
-                              "find_program(SH_BIN NAMES sh HINTS /bin REQUIRED)\n"
-                              "find_program(NO_BIN nonexistent_valiant_tool_xyz)\n"
-                              "set(PROJ_TAG \"Valiant\")\n"
-                              "configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/tpl.in\" \"${CMAKE_CURRENT_BINARY_DIR}/out_at.txt\" @ONLY)\n"
-                              "configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/tpl.in\" \"${CMAKE_CURRENT_BINARY_DIR}/out_full.txt\")\n"
-                              "configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/tpl.in\" \"${CMAKE_CURRENT_BINARY_DIR}/out_full.txt\")\n"
-                              "file(MAKE_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}/sub/dir\")\n"
-                              "execute_process(\n"
-                              "    COMMAND \"${SH_BIN}\" -c \"echo hello_proc\"\n"
-                              "    WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}/sub/dir\"\n"
-                              "    OUTPUT_VARIABLE PROC_OUT\n"
-                              "    ERROR_VARIABLE PROC_ERR\n"
-                              "    RESULT_VARIABLE PROC_RC\n"
-                              "    OUTPUT_STRIP_TRAILING_WHITESPACE\n"
-                              "    ERROR_STRIP_TRAILING_WHITESPACE\n"
-                              ")\n"
-                              "add_executable(app src/main.cpp)\n"
-                              "target_link_libraries(app PRIVATE GTest::gtest_main)\n";
+    const std::string cmake
+        = "cmake_minimum_required(VERSION 3.25)\n"
+          "project(HostDisc LANGUAGES CXX)\n"
+          "find_package(GTest REQUIRED)\n"
+          "find_package(Python3 REQUIRED COMPONENTS Interpreter)\n"
+          "find_program(SH_BIN NAMES sh HINTS /bin REQUIRED)\n"
+          "find_program(NO_BIN nonexistent_valiant_tool_xyz)\n"
+          "set(PROJ_TAG \"Valiant\")\n"
+          "configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/tpl.in\" \"${CMAKE_CURRENT_BINARY_DIR}/out_at.txt\" @ONLY)\n"
+          "configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/tpl.in\" \"${CMAKE_CURRENT_BINARY_DIR}/out_full.txt\")\n"
+          "configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/tpl.in\" \"${CMAKE_CURRENT_BINARY_DIR}/out_full.txt\")\n"
+          "file(MAKE_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}/sub/dir\")\n"
+          "execute_process(\n"
+          "    COMMAND \"${SH_BIN}\" -c \"echo hello_proc\"\n"
+          "    WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}/sub/dir\"\n"
+          "    OUTPUT_VARIABLE PROC_OUT\n"
+          "    ERROR_VARIABLE PROC_ERR\n"
+          "    RESULT_VARIABLE PROC_RC\n"
+          "    OUTPUT_STRIP_TRAILING_WHITESPACE\n"
+          "    ERROR_STRIP_TRAILING_WHITESPACE\n"
+          ")\n"
+          "add_executable(app src/main.cpp)\n"
+          "target_link_libraries(app PRIVATE GTest::gtest_main)\n";
 
     const std::filesystem::path bld = dir.path() / "bld";
     valiant::parser::Parser parser(cmake, "CMakeLists.txt");
-    valiant::model::ProjectModelBuilder builder(dir.path(), { }, bld, "valiant");
+    valiant::model::ProjectModelBuilder builder(dir.path(), {}, bld, "valiant");
     const valiant::model::Project proj = builder.build(parser.parse());
 
     ASSERT_NE(proj.find_imported_target("GTest::gtest_main"), nullptr);
@@ -437,30 +441,31 @@ TEST(Phase2Model, RegistersCustomRulesCompileOptionsAndTests)
     dir.touch("src/lib.cpp");
     dir.touch("src/app.cpp");
 
-    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
-                              "project(CustomModel LANGUAGES CXX)\n"
-                              "add_library(mylib STATIC src/lib.cpp)\n"
-                              "target_compile_options(mylib PUBLIC -Wall -Wextra BEFORE)\n"
-                              "add_executable(myapp src/app.cpp)\n"
-                              "target_compile_options(myapp PRIVATE -Werror)\n"
-                              "target_link_libraries(myapp PRIVATE mylib)\n"
-                              "add_custom_command(\n"
-                              "    OUTPUT \"${CMAKE_CURRENT_BINARY_DIR}/gen.txt\"\n"
-                              "    COMMAND touch \"${CMAKE_CURRENT_BINARY_DIR}/gen.txt\"\n"
-                              "    DEPENDS src/app.cpp\n"
-                              "    WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}\"\n"
-                              "    COMMENT \"Generating gen.txt\"\n"
-                              "    VERBATIM\n"
-                              ")\n"
-                              "add_custom_target(gen_target ALL\n"
-                              "    COMMAND echo done\n"
-                              "    DEPENDS \"${CMAKE_CURRENT_BINARY_DIR}/gen.txt\"\n"
-                              "    WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}\"\n"
-                              "    COMMENT \"Running gen_target\"\n"
-                              "    VERBATIM\n"
-                              ")\n"
-                              "enable_testing()\n"
-                              "add_test(NAME run_app COMMAND myapp --flag WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}\")\n";
+    const std::string cmake
+        = "cmake_minimum_required(VERSION 3.25)\n"
+          "project(CustomModel LANGUAGES CXX)\n"
+          "add_library(mylib STATIC src/lib.cpp)\n"
+          "target_compile_options(mylib PUBLIC -Wall -Wextra BEFORE)\n"
+          "add_executable(myapp src/app.cpp)\n"
+          "target_compile_options(myapp PRIVATE -Werror)\n"
+          "target_link_libraries(myapp PRIVATE mylib)\n"
+          "add_custom_command(\n"
+          "    OUTPUT \"${CMAKE_CURRENT_BINARY_DIR}/gen.txt\"\n"
+          "    COMMAND touch \"${CMAKE_CURRENT_BINARY_DIR}/gen.txt\"\n"
+          "    DEPENDS src/app.cpp\n"
+          "    WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}\"\n"
+          "    COMMENT \"Generating gen.txt\"\n"
+          "    VERBATIM\n"
+          ")\n"
+          "add_custom_target(gen_target ALL\n"
+          "    COMMAND echo done\n"
+          "    DEPENDS \"${CMAKE_CURRENT_BINARY_DIR}/gen.txt\"\n"
+          "    WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}\"\n"
+          "    COMMENT \"Running gen_target\"\n"
+          "    VERBATIM\n"
+          ")\n"
+          "enable_testing()\n"
+          "add_test(NAME run_app COMMAND myapp --flag WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}\")\n";
 
     valiant::parser::Parser parser(cmake, "CMakeLists.txt");
     valiant::model::ProjectModelBuilder builder(dir.path());
@@ -629,7 +634,9 @@ TEST(Phase2Model, EvaluatesStringMathMessageFileAndScriptMode)
         + "\" DATA)\n"
           "    file(WRITE \""
         + out_file
-        + "\" \"${SYM}|${REPLACED}|${RX_REP}|${RX_MAT}|${UP}|${LO}|${ST}|${LEN}|${CID}|${COMBO}|${LAST_EQ}|${MISS_POS}|${DEF_VAR}\")\n"
+        + "\" "
+          "\"${SYM}|${REPLACED}|${RX_REP}|${RX_MAT}|${UP}|${LO}|${ST}|${LEN}|${CID}|${COMBO}|${LAST_EQ}|${MISS_POS}|${"
+          "DEF_VAR}\")\n"
           "endif()\n"
           "message(STATUS \"script ok\")\n"
           "message()\n";

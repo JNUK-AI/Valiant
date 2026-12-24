@@ -39,6 +39,15 @@ public:
         return out;
     }
 
+    /// @brief Return whether `c` requires a backslash escape in unquoted text.
+    /// @param c Character to inspect.
+    /// @return `true` when `c` needs escaping.
+    /// @satisfies REQ-VL-007
+    static bool is_unquoted_escape_char(char c) noexcept
+    {
+        return std::string_view(" ()#\"\\[").find(c) != std::string_view::npos;
+    }
+
     /// @brief Serialise an `UnquotedArgument` node into `CMake` text.
     /// @param arg `UnquotedArgument` node to serialise.
     /// @return Serialised unquoted argument string.
@@ -51,7 +60,7 @@ public:
         std::string out;
         out.reserve(arg.value.size());
         for (const char c : arg.value) {
-            if (c == ' ' || c == '(' || c == ')' || c == '#' || c == '"' || c == '\\' || c == '[') {
+            if (is_unquoted_escape_char(c)) {
                 out.push_back('\\');
                 out.push_back(c);
             } else if (c == '\t') {
@@ -107,9 +116,7 @@ public:
     /// @satisfies REQ-VL-007
     static std::string serialize(const Command& cmd)
     {
-        std::string out = cmd.is_quoted_name
-            ? serialize(QuotedArgument { cmd.name, cmd.loc })
-            : cmd.name;
+        std::string out = cmd.is_quoted_name ? serialize(QuotedArgument { cmd.name, cmd.loc }) : cmd.name;
         out.push_back('(');
         for (std::size_t i = 0; i < cmd.args.size(); ++i) {
             if (i > 0) {
@@ -128,7 +135,7 @@ public:
     static std::string serialize(const File& file)
     {
         std::string out;
-        for (const auto& cmd : file.commands) {
+        for (const Command& cmd : file.commands) {
             out += serialize(cmd);
             out.push_back('\n');
         }

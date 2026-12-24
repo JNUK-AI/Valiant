@@ -77,11 +77,17 @@ class ScriptState {
 public:
     /// @brief Construct a `ScriptState` initialised with one global scope.
     /// @satisfies REQ-VL-018
-    ScriptState() { scopes_.emplace_back(); }
+    ScriptState()
+    {
+        scopes_.emplace_back();
+    }
 
     /// @brief Push a new nested lexical scope frame.
     /// @satisfies REQ-VL-018
-    void push_scope() { scopes_.emplace_back(); }
+    void push_scope()
+    {
+        scopes_.emplace_back();
+    }
 
     /// @brief Pop the innermost lexical scope frame when nested.
     /// @satisfies REQ-VL-018
@@ -109,7 +115,7 @@ public:
     /// @satisfies REQ-VL-018
     void set_global(const std::string& name, std::string value)
     {
-        scopes_[0][name] = std::move(value);
+        scopes_.front().insert_or_assign(name, std::move(value));
     }
 
     /// @brief Remove a variable binding from the current or parent scope.
@@ -129,7 +135,7 @@ public:
     std::optional<std::string> get(const std::string& name) const
     {
         for (std::size_t i = scopes_.size(); i > 0; --i) {
-            const auto it = scopes_[i - 1].find(name);
+            const std::unordered_map<std::string, std::string>::const_iterator it = scopes_[i - 1].find(name);
             if (it != scopes_[i - 1].end()) {
                 return it->second;
             }
@@ -145,53 +151,8 @@ public:
     {
         std::string current(input);
         for (std::size_t pass = 0; pass < 16; ++pass) {
-            std::string next;
-            next.reserve(current.size());
             bool changed = false;
-
-            std::size_t i = 0;
-            while (i < current.size()) {
-                if (current[i] == '$') {
-                    std::size_t prefix_len = 0;
-                    bool is_env = false;
-                    if (i + 1 < current.size() && current[i + 1] == '{') {
-                        prefix_len = 2;
-                    } else if (current.compare(i, 5, "$ENV{") == 0) {
-                        prefix_len = 5;
-                        is_env = true;
-                    } else if (current.compare(i, 7, "$CACHE{") == 0) {
-                        prefix_len = 7;
-                    }
-
-                    if (prefix_len > 0) {
-                        std::size_t j = i + prefix_len;
-                        bool nested = false;
-                        while (j < current.size() && current[j] != '}') {
-                            if (current[j] == '$' && (j + 1 < current.size() && (current[j + 1] == '{' || current.compare(j, 5, "$ENV{") == 0 || current.compare(j, 7, "$CACHE{") == 0))) {
-                                nested = true;
-                                break;
-                            }
-                            ++j;
-                        }
-                        if (!nested && j < current.size() && current[j] == '}') {
-                            const std::string key = current.substr(i + prefix_len, j - (i + prefix_len));
-                            if (is_env) {
-                                const char* val = std::getenv(key.c_str());
-                                if (val != nullptr) {
-                                    next.append(val);
-                                }
-                            } else if (const auto val = get(key)) {
-                                next.append(*val);
-                            }
-                            i = j + 1;
-                            changed = true;
-                            continue;
-                        }
-                    }
-                }
-                next.push_back(current[i++]);
-            }
-
+            std::string next = expand_text_once(current, changed);
             current = std::move(next);
             if (!changed) {
                 break;
@@ -207,13 +168,13 @@ public:
     std::vector<ExpandedArg> expand_args(const std::vector<ast::Argument>& args) const
     {
         std::vector<ExpandedArg> out;
-        for (const auto& arg : args) {
+        for (const ast::Argument& arg : args) {
             if (const auto* b = std::get_if<ast::BracketArgument>(&arg.value)) {
                 out.push_back(ExpandedArg { b->value, true, arg.loc });
             } else if (const auto* q = std::get_if<ast::QuotedArgument>(&arg.value)) {
                 out.push_back(ExpandedArg { expand_text(q->value), true, arg.loc });
             } else {
-                const auto& u = std::get<ast::UnquotedArgument>(arg.value);
+                const ast::UnquotedArgument& u = std::get<ast::UnquotedArgument>(arg.value);
                 const std::string expanded = expand_text(u.value);
                 for (const std::string& item : split_list(expanded)) {
                     out.push_back(ExpandedArg { item, false, arg.loc });
@@ -230,7 +191,7 @@ public:
     void list_append(const std::string& name, const std::vector<std::string>& items)
     {
         std::string value = get(name).value_or("");
-        for (const auto& item : items) {
+        for (const std::string& item : items) {
             if (!value.empty()) {
                 value.push_back(';');
             }
@@ -266,9 +227,7 @@ public:
     /// @return Extracted component string.
     /// @satisfies REQ-VL-018
     static std::string get_filename_component(
-        const std::string& raw_path,
-        const std::string& mode,
-        const ast::SourceLocation& loc)
+        const std::string& raw_path, const std::string& mode, const ast::SourceLocation& loc)
     {
         const std::filesystem::path p(raw_path);
         if (mode == "NAME") {
@@ -298,36 +257,18 @@ public:
     /// @param multi_val_str Semicolon list of multi-value keywords.
     /// @param args Expanded argument tokens to parse.
     /// @satisfies REQ-VL-018
-    void parse_arguments(
-        const std::string& prefix,
-        const std::string& options_str,
-        const std::string& one_val_str,
-        const std::string& multi_val_str,
-        const std::vector<std::string>& args)
+    void parse_arguments(const std::string& prefix, const std::string& options_str, const std::string& one_val_str,
+        const std::string& multi_val_str, const std::vector<std::string>& args)
     {
-        std::unordered_set<std::string> options;
-        std::unordered_set<std::string> one_vals;
-        std::unordered_set<std::string> multi_vals;
-
-        for (const auto& opt : split_list(options_str)) {
-            options.insert(opt);
-            set(prefix + "_" + opt, "FALSE");
-        }
-        for (const auto& k : split_list(one_val_str)) {
-            one_vals.insert(k);
-            unset(prefix + "_" + k);
-        }
-        for (const auto& k : split_list(multi_val_str)) {
-            multi_vals.insert(k);
-            unset(prefix + "_" + k);
-        }
-
+        const std::unordered_set<std::string> options = init_keyword_set(prefix, options_str, true);
+        const std::unordered_set<std::string> one_vals = init_keyword_set(prefix, one_val_str, false);
+        const std::unordered_set<std::string> multi_vals = init_keyword_set(prefix, multi_val_str, false);
         std::vector<std::string> unparsed;
         std::unordered_map<std::string, std::vector<std::string>> multi_acc;
         std::string active_one;
         std::string active_multi;
 
-        for (const auto& tok : args) {
+        for (const std::string& tok : args) {
             if (options.contains(tok)) {
                 set(prefix + "_" + tok, "TRUE");
                 active_one.clear();
@@ -347,9 +288,8 @@ public:
                 unparsed.push_back(tok);
             }
         }
-
-        for (const auto& [k, vals] : multi_acc) {
-            set(prefix + "_" + k, join_list(vals));
+        for (const std::pair<const std::string, std::vector<std::string>>& entry : multi_acc) {
+            set(prefix + "_" + entry.first, join_list(entry.second));
         }
         if (unparsed.empty()) {
             unset(prefix + "_UNPARSED_ARGUMENTS");
@@ -421,142 +361,26 @@ public:
         }
         const std::string& sub = args[0].text;
         if (sub == "FIND") {
-            if (args.size() < 4 || args.size() > 5) {
-                throw_error(loc, "string(FIND) requires <string> <substring> <out_var> [REVERSE]");
-            }
-            const bool reverse = (args.size() == 5);
-            if (reverse && args[4].text != "REVERSE") {
-                throw_error(args[4].loc, "unexpected option '" + args[4].text + "' in string(FIND)");
-            }
-            const std::size_t pos = reverse
-                ? args[1].text.rfind(args[2].text)
-                : args[1].text.find(args[2].text);
-            set(args[3].text, pos == std::string::npos ? "-1" : std::to_string(pos));
+            eval_string_find(args, loc);
             return;
         }
         if (sub == "SUBSTRING") {
-            if (args.size() != 5) {
-                throw_error(loc, "string(SUBSTRING) requires <string> <begin> <length> <out_var>");
-            }
-            const std::string& src = args[1].text;
-            const std::int64_t begin = eval_math_expr(args[2].text, args[2].loc);
-            const std::int64_t length = eval_math_expr(args[3].text, args[3].loc);
-            if (begin < 0 || static_cast<std::size_t>(begin) > src.size()) {
-                throw_error(args[2].loc, "string(SUBSTRING) begin index out of range");
-            }
-            if (length < -1) {
-                throw_error(args[3].loc, "string(SUBSTRING) length must be >= -1");
-            }
-            const std::size_t ubegin = static_cast<std::size_t>(begin);
-            const std::size_t count = (length == -1) ? std::string::npos : static_cast<std::size_t>(length);
-            set(args[4].text, src.substr(ubegin, count));
+            eval_string_substring(args, loc);
             return;
         }
         if (sub == "APPEND" || sub == "PREPEND") {
-            if (args.size() < 2) {
-                throw_error(loc, "string(" + sub + ") requires a variable name");
-            }
-            std::string extra;
-            for (std::size_t i = 2; i < args.size(); ++i) {
-                extra.append(args[i].text);
-            }
-            const std::string current = get(args[1].text).value_or("");
-            set(args[1].text, (sub == "APPEND") ? (current + extra) : (extra + current));
+            eval_string_affix(sub, args, loc);
             return;
         }
         if (sub == "REPLACE") {
-            if (args.size() < 4) {
-                throw_error(loc, "string(REPLACE) requires <match> <replace> <out_var> [inputs...]");
-            }
-            const std::string& needle = args[1].text;
-            if (needle.empty()) {
-                throw_error(args[1].loc, "string(REPLACE) match string must not be empty");
-            }
-            std::string input;
-            for (std::size_t i = 4; i < args.size(); ++i) {
-                input.append(args[i].text);
-            }
-            std::string out;
-            std::size_t pos = 0;
-            while (pos <= input.size()) {
-                const std::size_t hit = input.find(needle, pos);
-                if (hit == std::string::npos) {
-                    out.append(input, pos, std::string::npos);
-                    break;
-                }
-                out.append(input, pos, hit - pos);
-                out.append(args[2].text);
-                pos = hit + needle.size();
-            }
-            set(args[3].text, std::move(out));
+            eval_string_replace(args, loc);
             return;
         }
         if (sub == "REGEX") {
-            if (args.size() < 4) {
-                throw_error(loc, "string(REGEX) requires mode, pattern, output, and inputs");
-            }
-            const std::string& mode = args[1].text;
-            if (mode == "REPLACE" && args.size() >= 5) {
-                std::string input;
-                for (std::size_t i = 5; i < args.size(); ++i) {
-                    input.append(args[i].text);
-                }
-                const std::regex re(args[2].text);
-                set(args[4].text, std::regex_replace(input, re, args[3].text));
-                return;
-            }
-            if (mode == "MATCH") {
-                std::string input;
-                for (std::size_t i = 4; i < args.size(); ++i) {
-                    input.append(args[i].text);
-                }
-                const std::regex re(args[2].text);
-                std::smatch m;
-                set(args[3].text, std::regex_search(input, m, re) ? m.str(0) : std::string());
-                return;
-            }
-            throw_error(args[1].loc, "unsupported string(REGEX) mode '" + mode + "'");
+            eval_string_regex(args, loc);
+            return;
         }
-        if (sub == "TOUPPER" || sub == "TOLOWER" || sub == "STRIP" || sub == "LENGTH" || sub == "MAKE_C_IDENTIFIER") {
-            if (args.size() != 3) {
-                throw_error(loc, "string(" + sub + ") requires <string> <out_var>");
-            }
-            const std::string& src = args[1].text;
-            if (sub == "LENGTH") {
-                set(args[2].text, std::to_string(src.size()));
-                return;
-            }
-            if (sub == "TOUPPER") {
-                std::string out;
-                out.reserve(src.size());
-                for (const char c : src) {
-                    out.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
-                }
-                set(args[2].text, std::move(out));
-                return;
-            }
-            if (sub == "TOLOWER") {
-                set(args[2].text, to_lower(src));
-                return;
-            }
-            if (sub == "STRIP") {
-                std::size_t first = 0;
-                while (first < src.size() && std::isspace(static_cast<unsigned char>(src[first])) != 0) {
-                    ++first;
-                }
-                std::size_t last = src.size();
-                while (last > first && std::isspace(static_cast<unsigned char>(src[last - 1])) != 0) {
-                    --last;
-                }
-                set(args[2].text, src.substr(first, last - first));
-                return;
-            }
-            std::string ident;
-            ident.reserve(src.size());
-            for (const char c : src) {
-                ident.push_back(std::isalnum(static_cast<unsigned char>(c)) != 0 ? c : '_');
-            }
-            set(args[2].text, std::move(ident));
+        if (eval_string_unary(sub, args, loc)) {
             return;
         }
         throw_error(args[0].loc, "unsupported string subcommand '" + sub + "'");
@@ -569,109 +393,8 @@ public:
     /// @satisfies REQ-VL-025
     static std::int64_t eval_math_expr(std::string_view expr, const ast::SourceLocation& loc)
     {
-        std::size_t pos = 0;
-        const auto skip_ws = [&]() {
-            while (pos < expr.size() && std::isspace(static_cast<unsigned char>(expr[pos])) != 0) {
-                ++pos;
-            }
-        };
-
-        std::function<std::int64_t()> parse_add;
-        std::function<std::int64_t()> parse_mul;
-        std::function<std::int64_t()> parse_unary;
-        std::function<std::int64_t()> parse_primary;
-
-        parse_primary = [&]() -> std::int64_t {
-            skip_ws();
-            if (pos >= expr.size()) {
-                throw_error(loc, "unexpected end of math expression");
-            }
-            if (expr[pos] == '(') {
-                ++pos;
-                const std::int64_t val = parse_add();
-                skip_ws();
-                if (pos >= expr.size() || expr[pos] != ')') {
-                    throw_error(loc, "unterminated '(' in math expression");
-                }
-                ++pos;
-                return val;
-            }
-            const std::size_t start = pos;
-            int base = 10;
-            if (pos + 1 < expr.size() && expr[pos] == '0' && (expr[pos + 1] == 'x' || expr[pos + 1] == 'X')) {
-                base = 16;
-                pos += 2;
-                while (pos < expr.size() && std::isxdigit(static_cast<unsigned char>(expr[pos])) != 0) {
-                    ++pos;
-                }
-            } else {
-                while (pos < expr.size() && std::isdigit(static_cast<unsigned char>(expr[pos])) != 0) {
-                    ++pos;
-                }
-            }
-            if (pos == start || (base == 16 && pos == start + 2)) {
-                throw_error(loc, "invalid token in math expression '" + std::string(expr) + "'");
-            }
-            const std::string tok(expr.substr(start, pos - start));
-            return std::stoll(tok, nullptr, base);
-        };
-
-        parse_unary = [&]() -> std::int64_t {
-            skip_ws();
-            if (pos < expr.size() && expr[pos] == '+') {
-                ++pos;
-                return parse_unary();
-            }
-            if (pos < expr.size() && expr[pos] == '-') {
-                ++pos;
-                return -parse_unary();
-            }
-            return parse_primary();
-        };
-
-        parse_mul = [&]() -> std::int64_t {
-            std::int64_t lhs = parse_unary();
-            while (true) {
-                skip_ws();
-                if (pos >= expr.size() || (expr[pos] != '*' && expr[pos] != '/' && expr[pos] != '%')) {
-                    break;
-                }
-                const char op = expr[pos++];
-                const std::int64_t rhs = parse_unary();
-                if ((op == '/' || op == '%') && rhs == 0) {
-                    throw_error(loc, "division by zero in math expression");
-                }
-                if (op == '*') {
-                    lhs *= rhs;
-                } else if (op == '/') {
-                    lhs /= rhs;
-                } else {
-                    lhs %= rhs;
-                }
-            }
-            return lhs;
-        };
-
-        parse_add = [&]() -> std::int64_t {
-            std::int64_t lhs = parse_mul();
-            while (true) {
-                skip_ws();
-                if (pos >= expr.size() || (expr[pos] != '+' && expr[pos] != '-')) {
-                    break;
-                }
-                const char op = expr[pos++];
-                const std::int64_t rhs = parse_mul();
-                lhs = (op == '+') ? (lhs + rhs) : (lhs - rhs);
-            }
-            return lhs;
-        };
-
-        const std::int64_t value = parse_add();
-        skip_ws();
-        if (pos != expr.size()) {
-            throw_error(loc, "unexpected trailing text in math expression '" + std::string(expr) + "'");
-        }
-        return value;
+        MathExprParser parser(expr, loc);
+        return parser.evaluate();
     }
 
     /// @brief Evaluate whether a `CMake` value string represents boolean truth.
@@ -683,15 +406,11 @@ public:
         if (value.empty()) {
             return false;
         }
-        std::string upper;
-        upper.reserve(value.size());
-        for (const char c : value) {
-            upper.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
-        }
-        if (upper == "0" || upper == "OFF" || upper == "NO" || upper == "FALSE" || upper == "N" || upper == "IGNORE" || upper == "NOTFOUND" || upper.ends_with("-NOTFOUND")) {
+        const std::string upper = to_upper_ascii(value);
+        if (is_false_keyword(upper)) {
             return false;
         }
-        if (upper == "1" || upper == "ON" || upper == "YES" || upper == "TRUE" || upper == "Y") {
+        if (is_true_keyword(upper)) {
             return true;
         }
         const std::string text(value);
@@ -709,156 +428,11 @@ public:
     /// @param loc Source location of the `if` command.
     /// @return Boolean condition outcome.
     /// @satisfies REQ-VL-019
-    bool eval_if_condition(
-        const std::vector<ExpandedArg>& args,
-        const std::function<bool(const std::string&)>& target_exists,
-        const ast::SourceLocation& loc) const
+    bool eval_if_condition(const std::vector<ExpandedArg>& args,
+        const std::function<bool(const std::string&)>& target_exists, const ast::SourceLocation& loc) const
     {
-        std::size_t pos = 0;
-        const auto at_end = [&]() noexcept { return pos >= args.size(); };
-        const auto resolve_value = [&](const ExpandedArg& arg) {
-            if (arg.was_quoted) {
-                return arg.text;
-            }
-            if (const auto val = get(arg.text)) {
-                return *val;
-            }
-            return arg.text;
-        };
-        const auto eval_atom = [&](const ExpandedArg& arg) {
-            std::string upper;
-            upper.reserve(arg.text.size());
-            for (const char c : arg.text) {
-                upper.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
-            }
-            if (upper == "1" || upper == "ON" || upper == "YES" || upper == "TRUE" || upper == "Y") {
-                return true;
-            }
-            if (!arg.was_quoted) {
-                if (upper == "0" || upper == "OFF" || upper == "NO" || upper == "FALSE" || upper == "N" || upper == "IGNORE" || upper == "NOTFOUND" || upper.ends_with("-NOTFOUND")) {
-                    return false;
-                }
-                if (const auto val = get(arg.text)) {
-                    return is_truthy(*val);
-                }
-                return false;
-            }
-            if (!arg.text.empty()) {
-                char* end_ptr = nullptr;
-                const double num = std::strtod(arg.text.c_str(), &end_ptr);
-                if (end_ptr != nullptr && *end_ptr == '\0') {
-                    return num != 0.0;
-                }
-            }
-            return false;
-        };
-
-        std::function<bool()> parse_or;
-        std::function<bool()> parse_and;
-        std::function<bool()> parse_not;
-        std::function<bool()> parse_primary;
-
-        parse_primary = [&]() -> bool {
-            if (at_end()) {
-                throw_error(loc, "unexpected end of if condition");
-            }
-            if (!args[pos].was_quoted && args[pos].text == "(") {
-                ++pos;
-                const bool inner = parse_or();
-                if (at_end() || args[pos].was_quoted || args[pos].text != ")") {
-                    throw_error(loc, "unterminated '(' in if condition");
-                }
-                ++pos;
-                return inner;
-            }
-            if (!args[pos].was_quoted && args[pos].text == "DEFINED") {
-                ++pos;
-                if (at_end()) {
-                    throw_error(loc, "DEFINED requires a variable name");
-                }
-                const std::string name = args[pos++].text;
-                if (name.starts_with("ENV{") && name.ends_with("}")) {
-                    const std::string env_key = name.substr(4, name.size() - 5);
-                    return std::getenv(env_key.c_str()) != nullptr;
-                }
-                return get(name).has_value();
-            }
-            if (!args[pos].was_quoted && args[pos].text == "EXISTS") {
-                ++pos;
-                if (at_end()) {
-                    throw_error(loc, "EXISTS requires a path");
-                }
-                return std::filesystem::exists(args[pos++].text);
-            }
-            if (!args[pos].was_quoted && args[pos].text == "TARGET") {
-                ++pos;
-                if (at_end()) {
-                    throw_error(loc, "TARGET requires a target name");
-                }
-                return target_exists(args[pos++].text);
-            }
-            if (pos + 2 < args.size() && !args[pos + 1].was_quoted) {
-                const std::string& op = args[pos + 1].text;
-                if (op == "STREQUAL") {
-                    const std::string lhs = resolve_value(args[pos]);
-                    const std::string rhs = resolve_value(args[pos + 2]);
-                    pos += 3;
-                    return lhs == rhs;
-                }
-                if (op == "EQUAL") {
-                    const std::string lhs = resolve_value(args[pos]);
-                    const std::string rhs = resolve_value(args[pos + 2]);
-                    pos += 3;
-                    char* end_l = nullptr;
-                    char* end_r = nullptr;
-                    const double dl = std::strtod(lhs.c_str(), &end_l);
-                    const double dr = std::strtod(rhs.c_str(), &end_r);
-                    return end_l != nullptr && *end_l == '\0' && end_r != nullptr && *end_r == '\0' && !lhs.empty() && !rhs.empty() && dl == dr;
-                }
-                if (op == "MATCHES") {
-                    const std::string lhs = resolve_value(args[pos]);
-                    const std::string rhs = resolve_value(args[pos + 2]);
-                    pos += 3;
-                    const std::regex re(rhs);
-                    return std::regex_search(lhs, re);
-                }
-            }
-            return eval_atom(args[pos++]);
-        };
-
-        parse_not = [&]() -> bool {
-            if (!at_end() && !args[pos].was_quoted && args[pos].text == "NOT") {
-                ++pos;
-                return !parse_not();
-            }
-            return parse_primary();
-        };
-
-        parse_and = [&]() -> bool {
-            bool lhs = parse_not();
-            while (!at_end() && !args[pos].was_quoted && args[pos].text == "AND") {
-                ++pos;
-                const bool rhs = parse_not();
-                lhs = lhs && rhs;
-            }
-            return lhs;
-        };
-
-        parse_or = [&]() -> bool {
-            bool lhs = parse_and();
-            while (!at_end() && !args[pos].was_quoted && args[pos].text == "OR") {
-                ++pos;
-                const bool rhs = parse_and();
-                lhs = lhs || rhs;
-            }
-            return lhs;
-        };
-
-        const bool result = parse_or();
-        if (pos != args.size()) {
-            throw_error(loc, "unexpected token '" + args[pos].text + "' in if condition");
-        }
-        return result;
+        IfConditionEvaluator evaluator { *this, args, target_exists, loc, 0 };
+        return evaluator.evaluate();
     }
 
     /// @brief Locate the matching closing command for a nested block construct.
@@ -869,10 +443,7 @@ public:
     /// @return Index of the matching closing command.
     /// @satisfies REQ-VL-019
     static std::size_t find_matching_end(
-        const std::vector<ast::Command>& cmds,
-        std::size_t start,
-        std::string_view open_kw,
-        std::string_view close_kw)
+        const std::vector<ast::Command>& cmds, std::size_t start, std::string_view open_kw, std::string_view close_kw)
     {
         std::size_t depth = 1;
         for (std::size_t i = start + 1; i < cmds.size(); ++i) {
@@ -896,9 +467,7 @@ public:
     /// @return Ordered branch ranges inside the block.
     /// @satisfies REQ-VL-019
     static std::vector<IfBranchRange> split_if_branches(
-        const std::vector<ast::Command>& cmds,
-        std::size_t start,
-        std::size_t& end_idx)
+        const std::vector<ast::Command>& cmds, std::size_t start, std::size_t& end_idx)
     {
         std::vector<IfBranchRange> branches;
         std::size_t depth = 0;
@@ -935,6 +504,708 @@ public:
     }
 
 private:
+    /// @brief Recursive-descent parser for `math(EXPR ...)` integer expressions.
+    /// @satisfies REQ-VL-025
+    class MathExprParser final {
+    public:
+        /// @brief Construct a parser over an expression slice.
+        /// @param expr Raw expression text.
+        /// @param loc Source location for diagnostics.
+        /// @satisfies REQ-VL-025
+        MathExprParser(std::string_view expr, const ast::SourceLocation& loc)
+            : expr_(expr)
+            , loc_(loc)
+        {
+        }
+
+        /// @brief Parse and evaluate the complete integer expression.
+        /// @return Evaluated 64-bit signed integer value.
+        /// @satisfies REQ-VL-025
+        std::int64_t evaluate()
+        {
+            const std::int64_t value = parse_add();
+            skip_ws();
+            if (pos_ != expr_.size()) {
+                throw_error(loc_, "unexpected trailing text in math expression '" + std::string(expr_) + "'");
+            }
+            return value;
+        }
+
+    private:
+        /// @brief Advance past ASCII whitespace characters.
+        /// @satisfies REQ-VL-025
+        void skip_ws() noexcept
+        {
+            while (pos_ < expr_.size() && std::isspace(static_cast<unsigned char>(expr_[pos_])) != 0) {
+                ++pos_;
+            }
+        }
+
+        /// @brief Parse an integer literal or parenthesised subexpression.
+        /// @return Evaluated primary value.
+        /// @satisfies REQ-VL-025
+        std::int64_t parse_primary()
+        {
+            skip_ws();
+            if (pos_ >= expr_.size()) {
+                throw_error(loc_, "unexpected end of math expression");
+            }
+            if (expr_[pos_] == '(') {
+                ++pos_;
+                const std::int64_t val = parse_add();
+                skip_ws();
+                if (pos_ >= expr_.size() || expr_[pos_] != ')') {
+                    throw_error(loc_, "unterminated '(' in math expression");
+                }
+                ++pos_;
+                return val;
+            }
+            return parse_number();
+        }
+
+        /// @brief Parse a decimal or hexadecimal integer literal.
+        /// @return Parsed 64-bit integer value.
+        /// @satisfies REQ-VL-025
+        std::int64_t parse_number()
+        {
+            const std::size_t start = pos_;
+            int base = 10;
+            if (pos_ + 1 < expr_.size() && expr_[pos_] == '0' && (expr_[pos_ + 1] == 'x' || expr_[pos_ + 1] == 'X')) {
+                base = 16;
+                pos_ += 2;
+                while (pos_ < expr_.size() && std::isxdigit(static_cast<unsigned char>(expr_[pos_])) != 0) {
+                    ++pos_;
+                }
+            } else {
+                while (pos_ < expr_.size() && std::isdigit(static_cast<unsigned char>(expr_[pos_])) != 0) {
+                    ++pos_;
+                }
+            }
+            if (pos_ == start || (base == 16 && pos_ == start + 2)) {
+                throw_error(loc_, "invalid token in math expression '" + std::string(expr_) + "'");
+            }
+            return std::stoll(std::string(expr_.substr(start, pos_ - start)), nullptr, base);
+        }
+
+        /// @brief Parse unary plus or minus operators.
+        /// @return Evaluated unary expression value.
+        /// @satisfies REQ-VL-025
+        std::int64_t parse_unary()
+        {
+            skip_ws();
+            if (pos_ < expr_.size() && expr_[pos_] == '+') {
+                ++pos_;
+                return parse_unary();
+            }
+            if (pos_ < expr_.size() && expr_[pos_] == '-') {
+                ++pos_;
+                return -parse_unary();
+            }
+            return parse_primary();
+        }
+
+        /// @brief Parse multiplicative `*`, `/`, and `%` operations.
+        /// @return Evaluated multiplicative term.
+        /// @satisfies REQ-VL-025
+        std::int64_t parse_mul()
+        {
+            std::int64_t lhs = parse_unary();
+            while (true) {
+                skip_ws();
+                if (pos_ >= expr_.size() || (expr_[pos_] != '*' && expr_[pos_] != '/' && expr_[pos_] != '%')) {
+                    break;
+                }
+                const char op = expr_[pos_++];
+                const std::int64_t rhs = parse_unary();
+                if ((op == '/' || op == '%') && rhs == 0) {
+                    throw_error(loc_, "division by zero in math expression");
+                }
+                lhs = (op == '*') ? (lhs * rhs) : ((op == '/') ? (lhs / rhs) : (lhs % rhs));
+            }
+            return lhs;
+        }
+
+        /// @brief Parse additive `+` and `-` operations.
+        /// @return Evaluated additive sum.
+        /// @satisfies REQ-VL-025
+        std::int64_t parse_add()
+        {
+            std::int64_t lhs = parse_mul();
+            while (true) {
+                skip_ws();
+                if (pos_ >= expr_.size() || (expr_[pos_] != '+' && expr_[pos_] != '-')) {
+                    break;
+                }
+                const char op = expr_[pos_++];
+                const std::int64_t rhs = parse_mul();
+                lhs = (op == '+') ? (lhs + rhs) : (lhs - rhs);
+            }
+            return lhs;
+        }
+
+        /// @brief Expression slice under evaluation.
+        /// @satisfies REQ-VL-025
+        std::string_view expr_;
+        /// @brief Source location for diagnostics.
+        /// @satisfies REQ-VL-025
+        const ast::SourceLocation& loc_;
+        /// @brief Zero-based cursor index.
+        /// @satisfies REQ-VL-025
+        std::size_t pos_ = 0;
+    };
+
+    /// @brief Callback type checking whether a named target exists.
+    /// @satisfies REQ-VL-019
+    using TargetExistsFn = std::function<bool(const std::string&)>;
+
+    /// @brief Recursive-descent evaluator for `CMake` `if` condition lists.
+    /// @satisfies REQ-VL-019
+    struct IfConditionEvaluator final {
+        /// @brief Reference to active variable store.
+        /// @satisfies REQ-VL-019
+        const ScriptState& state_;
+        /// @brief Reference to expanded condition token list.
+        /// @satisfies REQ-VL-019
+        const std::vector<ExpandedArg>& args_;
+        /// @brief Callback checking whether a target name exists.
+        /// @satisfies REQ-VL-019
+        const TargetExistsFn& target_exists_;
+        /// @brief Source location for diagnostics.
+        /// @satisfies REQ-VL-019
+        const ast::SourceLocation& loc_;
+        /// @brief Current token index.
+        /// @satisfies REQ-VL-019
+        std::size_t pos_ = 0;
+
+        /// @brief Evaluate the full condition token stream.
+        /// @return Boolean condition result.
+        /// @satisfies REQ-VL-019
+        bool evaluate()
+        {
+            const bool result = parse_or();
+            if (pos_ != args_.size()) {
+                throw_error(loc_, "unexpected token '" + args_[pos_].text + "' in if condition");
+            }
+            return result;
+        }
+
+    private:
+        /// @brief Return whether the cursor reached the end of condition tokens.
+        /// @return `true` at end of token list.
+        /// @satisfies REQ-VL-019
+        bool at_end() const noexcept
+        {
+            return pos_ >= args_.size();
+        }
+
+        /// @brief Resolve an operand token to its quoted text or variable value.
+        /// @param arg Expanded condition token.
+        /// @return Resolved operand text.
+        /// @satisfies REQ-VL-019
+        std::string resolve_value(const ExpandedArg& arg) const
+        {
+            if (arg.was_quoted) {
+                return arg.text;
+            }
+            const std::optional<std::string> val = state_.get(arg.text);
+            return val.has_value() ? *val : arg.text;
+        }
+
+        /// @brief Evaluate a single atomic token as a boolean truth value.
+        /// @param arg Expanded condition token.
+        /// @return Boolean evaluation of the token.
+        /// @satisfies REQ-VL-019
+        bool eval_atom(const ExpandedArg& arg) const
+        {
+            const std::string upper = to_upper_ascii(arg.text);
+            if (is_true_keyword(upper)) {
+                return true;
+            }
+            if (!arg.was_quoted) {
+                if (is_false_keyword(upper)) {
+                    return false;
+                }
+                const std::optional<std::string> val = state_.get(arg.text);
+                return val.has_value() && is_truthy(*val);
+            }
+            if (!arg.text.empty()) {
+                char* end_ptr = nullptr;
+                const double num = std::strtod(arg.text.c_str(), &end_ptr);
+                if (end_ptr != nullptr && *end_ptr == '\0') {
+                    return num != 0.0;
+                }
+            }
+            return false;
+        }
+
+        /// @brief Try evaluating unary `DEFINED`, `EXISTS`, or `TARGET` predicates.
+        /// @return Predicate outcome when matched, or `std::nullopt`.
+        /// @satisfies REQ-VL-019
+        std::optional<bool> try_eval_unary_predicate()
+        {
+            if (args_[pos_].was_quoted) {
+                return std::nullopt;
+            }
+            const std::string& kw = args_[pos_].text;
+            if (kw == "DEFINED") {
+                ++pos_;
+                if (at_end()) {
+                    throw_error(loc_, "DEFINED requires a variable name");
+                }
+                const std::string name = args_[pos_++].text;
+                if (name.starts_with("ENV{") && name.ends_with("}")) {
+                    return std::getenv(name.substr(4, name.size() - 5).c_str()) != nullptr;
+                }
+                return state_.get(name).has_value();
+            }
+            if (kw == "EXISTS") {
+                ++pos_;
+                if (at_end()) {
+                    throw_error(loc_, "EXISTS requires a path");
+                }
+                return std::filesystem::exists(args_[pos_++].text);
+            }
+            if (kw == "TARGET") {
+                ++pos_;
+                if (at_end()) {
+                    throw_error(loc_, "TARGET requires a target name");
+                }
+                return target_exists_(args_[pos_++].text);
+            }
+            return std::nullopt;
+        }
+
+        /// @brief Parse an entire string strictly as a floating-point number.
+        /// @param text Input string to parse.
+        /// @param out Output double value on success.
+        /// @return `true` when the whole string is a valid number.
+        /// @satisfies REQ-VL-019
+        static bool parse_strict_double(const std::string& text, double& out) noexcept
+        {
+            if (text.empty()) {
+                return false;
+            }
+            char* end_ptr = nullptr;
+            out = std::strtod(text.c_str(), &end_ptr);
+            return end_ptr != nullptr && *end_ptr == '\0';
+        }
+
+        /// @brief Try evaluating binary `STREQUAL`, `EQUAL`, or `MATCHES` operators.
+        /// @return Comparison outcome when matched, or `std::nullopt`.
+        /// @satisfies REQ-VL-019
+        std::optional<bool> try_eval_binary_predicate()
+        {
+            if (pos_ + 2 >= args_.size() || args_[pos_ + 1].was_quoted) {
+                return std::nullopt;
+            }
+            const std::string& op = args_[pos_ + 1].text;
+            if (op != "STREQUAL" && op != "EQUAL" && op != "MATCHES") {
+                return std::nullopt;
+            }
+            const std::string lhs = resolve_value(args_[pos_]);
+            const std::string rhs = resolve_value(args_[pos_ + 2]);
+            pos_ += 3;
+            if (op == "STREQUAL") {
+                return lhs == rhs;
+            }
+            if (op == "MATCHES") {
+                const std::regex re(rhs);
+                return std::regex_search(lhs, re);
+            }
+            double dl = 0.0;
+            double dr = 0.0;
+            return parse_strict_double(lhs, dl) && parse_strict_double(rhs, dr) && dl == dr;
+        }
+
+        /// @brief Parse a parenthesised expression, predicate, or atom.
+        /// @return Boolean result of the primary expression.
+        /// @satisfies REQ-VL-019
+        bool parse_primary()
+        {
+            if (at_end()) {
+                throw_error(loc_, "unexpected end of if condition");
+            }
+            if (!args_[pos_].was_quoted && args_[pos_].text == "(") {
+                ++pos_;
+                const bool inner = parse_or();
+                if (at_end() || args_[pos_].was_quoted || args_[pos_].text != ")") {
+                    throw_error(loc_, "unterminated '(' in if condition");
+                }
+                ++pos_;
+                return inner;
+            }
+            if (const std::optional<bool> unary = try_eval_unary_predicate()) {
+                return *unary;
+            }
+            if (const std::optional<bool> binary = try_eval_binary_predicate()) {
+                return *binary;
+            }
+            return eval_atom(args_[pos_++]);
+        }
+
+        /// @brief Parse unary `NOT` negation.
+        /// @return Boolean result.
+        /// @satisfies REQ-VL-019
+        bool parse_not()
+        {
+            if (!at_end() && !args_[pos_].was_quoted && args_[pos_].text == "NOT") {
+                ++pos_;
+                return !parse_not();
+            }
+            return parse_primary();
+        }
+
+        /// @brief Parse left-associative `AND` conjunctions.
+        /// @return Boolean result.
+        /// @satisfies REQ-VL-019
+        bool parse_and()
+        {
+            bool lhs = parse_not();
+            while (!at_end() && !args_[pos_].was_quoted && args_[pos_].text == "AND") {
+                ++pos_;
+                const bool rhs = parse_not();
+                lhs = lhs && rhs;
+            }
+            return lhs;
+        }
+
+        /// @brief Parse left-associative `OR` disjunctions.
+        /// @return Boolean result.
+        /// @satisfies REQ-VL-019
+        bool parse_or()
+        {
+            bool lhs = parse_and();
+            while (!at_end() && !args_[pos_].was_quoted && args_[pos_].text == "OR") {
+                ++pos_;
+                const bool rhs = parse_and();
+                lhs = lhs || rhs;
+            }
+            return lhs;
+        }
+    };
+
+    /// @brief Match a variable reference opening at `pos` inside `text`.
+    /// @param text Source text string.
+    /// @param pos Starting byte index.
+    /// @param is_env Output flag set when matching `$ENV{`.
+    /// @return Prefix length in bytes, or zero when unmatched.
+    /// @satisfies REQ-VL-018
+    static std::size_t match_var_prefix(std::string_view text, std::size_t pos, bool& is_env) noexcept
+    {
+        is_env = false;
+        if (pos >= text.size() || text[pos] != '$') {
+            return 0;
+        }
+        if (pos + 1 < text.size() && text[pos + 1] == '{') {
+            return 2;
+        }
+        if (text.substr(pos).starts_with("$ENV{")) {
+            is_env = true;
+            return 5;
+        }
+        if (text.substr(pos).starts_with("$CACHE{")) {
+            return 7;
+        }
+        return 0;
+    }
+
+    /// @brief Run one pass of innermost variable reference substitution.
+    /// @param current Current text value.
+    /// @param changed Output flag set when any substitution occurs.
+    /// @return Text after one expansion pass.
+    /// @satisfies REQ-VL-018
+    std::string expand_text_once(std::string_view current, bool& changed) const
+    {
+        std::string next;
+        next.reserve(current.size());
+        std::size_t i = 0;
+        while (i < current.size()) {
+            bool is_env = false;
+            const std::size_t prefix_len = match_var_prefix(current, i, is_env);
+            if (prefix_len > 0) {
+                std::size_t j = i + prefix_len;
+                bool dummy_env = false;
+                while (j < current.size() && current[j] != '}' && match_var_prefix(current, j, dummy_env) == 0) {
+                    ++j;
+                }
+                if (j < current.size() && current[j] == '}') {
+                    const std::string key(current.substr(i + prefix_len, j - (i + prefix_len)));
+                    append_var_value(key, is_env, next);
+                    i = j + 1;
+                    changed = true;
+                    continue;
+                }
+            }
+            next.push_back(current[i++]);
+        }
+        return next;
+    }
+
+    /// @brief Append an environment or lexical variable value to `out`.
+    /// @param key Variable identifier.
+    /// @param is_env True when querying process environment.
+    /// @param out Destination string buffer.
+    /// @satisfies REQ-VL-018
+    void append_var_value(const std::string& key, bool is_env, std::string& out) const
+    {
+        if (is_env) {
+            if (const char* val = std::getenv(key.c_str())) {
+                out.append(val);
+            }
+            return;
+        }
+        if (const std::optional<std::string> val = get(key)) {
+            out.append(*val);
+        }
+    }
+
+    /// @brief Initialise a parsed keyword set and clear or default its output variables.
+    /// @param prefix Output variable prefix.
+    /// @param list_str Semicolon-delimited keyword list.
+    /// @param is_option True to initialise each keyword variable to `FALSE`.
+    /// @return Populated keyword lookup set.
+    /// @satisfies REQ-VL-018
+    std::unordered_set<std::string> init_keyword_set(
+        const std::string& prefix, const std::string& list_str, bool is_option)
+    {
+        std::unordered_set<std::string> keys;
+        for (const std::string& key : split_list(list_str)) {
+            keys.insert(key);
+            if (is_option) {
+                set(prefix + "_" + key, "FALSE");
+            } else {
+                unset(prefix + "_" + key);
+            }
+        }
+        return keys;
+    }
+
+    /// @brief Convert an ASCII string to uppercase.
+    /// @param value Input string view.
+    /// @return Uppercase string copy.
+    /// @satisfies REQ-VL-019
+    static std::string to_upper_ascii(std::string_view value)
+    {
+        std::string upper;
+        upper.reserve(value.size());
+        for (const char c : value) {
+            upper.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+        }
+        return upper;
+    }
+
+    /// @brief Return whether an uppercase token is a `CMake` boolean false constant.
+    /// @param upper Uppercase token text.
+    /// @return `true` for false keywords and `*-NOTFOUND`.
+    /// @satisfies REQ-VL-019
+    static bool is_false_keyword(std::string_view upper) noexcept
+    {
+        static constexpr std::string_view kFalseNames[] { "0", "OFF", "NO", "FALSE", "N", "IGNORE", "NOTFOUND" };
+        for (const std::string_view kw : kFalseNames) {
+            if (upper == kw) {
+                return true;
+            }
+        }
+        return upper.ends_with("-NOTFOUND");
+    }
+
+    /// @brief Return whether an uppercase token is a `CMake` boolean true constant.
+    /// @param upper Uppercase token text.
+    /// @return `true` for true keywords.
+    /// @satisfies REQ-VL-019
+    static bool is_true_keyword(std::string_view upper) noexcept
+    {
+        static constexpr std::string_view kTrueNames[] { "1", "ON", "YES", "TRUE", "Y" };
+        for (const std::string_view kw : kTrueNames) {
+            if (upper == kw) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// @brief Execute `string(FIND ...)` subcommand.
+    /// @param args Expanded `string` command arguments.
+    /// @param loc Source location for diagnostics.
+    /// @satisfies REQ-VL-025
+    void eval_string_find(const std::vector<ExpandedArg>& args, const ast::SourceLocation& loc)
+    {
+        if (args.size() < 4 || args.size() > 5) {
+            throw_error(loc, "string(FIND) requires <string> <substring> <out_var> [REVERSE]");
+        }
+        const bool reverse = (args.size() == 5);
+        if (reverse && args[4].text != "REVERSE") {
+            throw_error(args[4].loc, "unexpected option '" + args[4].text + "' in string(FIND)");
+        }
+        const std::size_t pos = reverse ? args[1].text.rfind(args[2].text) : args[1].text.find(args[2].text);
+        set(args[3].text, pos == std::string::npos ? "-1" : std::to_string(pos));
+    }
+
+    /// @brief Execute `string(SUBSTRING ...)` subcommand.
+    /// @param args Expanded `string` command arguments.
+    /// @param loc Source location for diagnostics.
+    /// @satisfies REQ-VL-025
+    void eval_string_substring(const std::vector<ExpandedArg>& args, const ast::SourceLocation& loc)
+    {
+        if (args.size() != 5) {
+            throw_error(loc, "string(SUBSTRING) requires <string> <begin> <length> <out_var>");
+        }
+        const std::string& src = args[1].text;
+        const std::int64_t begin = eval_math_expr(args[2].text, args[2].loc);
+        const std::int64_t length = eval_math_expr(args[3].text, args[3].loc);
+        if (begin < 0 || static_cast<std::size_t>(begin) > src.size()) {
+            throw_error(args[2].loc, "string(SUBSTRING) begin index out of range");
+        }
+        if (length < -1) {
+            throw_error(args[3].loc, "string(SUBSTRING) length must be >= -1");
+        }
+        const std::size_t ubegin = static_cast<std::size_t>(begin);
+        const std::size_t count = (length == -1) ? std::string::npos : static_cast<std::size_t>(length);
+        set(args[4].text, src.substr(ubegin, count));
+    }
+
+    /// @brief Execute `string(APPEND ...)` or `string(PREPEND ...)` subcommand.
+    /// @param sub Subcommand name (`APPEND` or `PREPEND`).
+    /// @param args Expanded `string` command arguments.
+    /// @param loc Source location for diagnostics.
+    /// @satisfies REQ-VL-025
+    void eval_string_affix(const std::string& sub, const std::vector<ExpandedArg>& args, const ast::SourceLocation& loc)
+    {
+        if (args.size() < 2) {
+            throw_error(loc, "string(" + sub + ") requires a variable name");
+        }
+        std::string extra;
+        for (std::size_t i = 2; i < args.size(); ++i) {
+            extra.append(args[i].text);
+        }
+        const std::string current = get(args[1].text).value_or("");
+        set(args[1].text, (sub == "APPEND") ? (current + extra) : (extra + current));
+    }
+
+    /// @brief Execute `string(REPLACE ...)` subcommand.
+    /// @param args Expanded `string` command arguments.
+    /// @param loc Source location for diagnostics.
+    /// @satisfies REQ-VL-025
+    void eval_string_replace(const std::vector<ExpandedArg>& args, const ast::SourceLocation& loc)
+    {
+        if (args.size() < 4) {
+            throw_error(loc, "string(REPLACE) requires <match> <replace> <out_var> [inputs...]");
+        }
+        const std::string& needle = args[1].text;
+        if (needle.empty()) {
+            throw_error(args[1].loc, "string(REPLACE) match string must not be empty");
+        }
+        std::string input;
+        for (std::size_t i = 4; i < args.size(); ++i) {
+            input.append(args[i].text);
+        }
+        std::string out;
+        std::size_t pos = 0;
+        while (pos <= input.size()) {
+            const std::size_t hit = input.find(needle, pos);
+            if (hit == std::string::npos) {
+                out.append(input, pos, std::string::npos);
+                break;
+            }
+            out.append(input, pos, hit - pos);
+            out.append(args[2].text);
+            pos = hit + needle.size();
+        }
+        set(args[3].text, std::move(out));
+    }
+
+    /// @brief Execute `string(REGEX ...)` subcommand.
+    /// @param args Expanded `string` command arguments.
+    /// @param loc Source location for diagnostics.
+    /// @satisfies REQ-VL-025
+    void eval_string_regex(const std::vector<ExpandedArg>& args, const ast::SourceLocation& loc)
+    {
+        if (args.size() < 4) {
+            throw_error(loc, "string(REGEX) requires mode, pattern, output, and inputs");
+        }
+        const std::string& mode = args[1].text;
+        if (mode == "REPLACE" && args.size() >= 5) {
+            std::string input;
+            for (std::size_t i = 5; i < args.size(); ++i) {
+                input.append(args[i].text);
+            }
+            const std::regex re(args[2].text);
+            set(args[4].text, std::regex_replace(input, re, args[3].text));
+            return;
+        }
+        if (mode == "MATCH") {
+            std::string input;
+            for (std::size_t i = 4; i < args.size(); ++i) {
+                input.append(args[i].text);
+            }
+            const std::regex re(args[2].text);
+            std::smatch m;
+            set(args[3].text, std::regex_search(input, m, re) ? m.str(0) : std::string());
+            return;
+        }
+        throw_error(args[1].loc, "unsupported string(REGEX) mode '" + mode + "'");
+    }
+
+    /// @brief Strip leading and trailing ASCII whitespace from `src`.
+    /// @param src Input string.
+    /// @return Trimmed substring.
+    /// @satisfies REQ-VL-025
+    static std::string strip_ascii_whitespace(const std::string& src)
+    {
+        std::size_t first = 0;
+        while (first < src.size() && std::isspace(static_cast<unsigned char>(src[first])) != 0) {
+            ++first;
+        }
+        std::size_t last = src.size();
+        while (last > first && std::isspace(static_cast<unsigned char>(src[last - 1])) != 0) {
+            --last;
+        }
+        return src.substr(first, last - first);
+    }
+
+    /// @brief Replace non-alphanumeric characters in `src` with underscores.
+    /// @param src Input string.
+    /// @return Valid `C` identifier string.
+    /// @satisfies REQ-VL-025
+    static std::string make_c_identifier(const std::string& src)
+    {
+        std::string ident;
+        ident.reserve(src.size());
+        for (const char c : src) {
+            ident.push_back(std::isalnum(static_cast<unsigned char>(c)) != 0 ? c : '_');
+        }
+        return ident;
+    }
+
+    /// @brief Execute single-input `string(...)` transformations.
+    /// @param sub Subcommand name.
+    /// @param args Expanded `string` command arguments.
+    /// @param loc Source location for diagnostics.
+    /// @return `true` when `sub` matched a unary transformation.
+    /// @satisfies REQ-VL-025
+    bool eval_string_unary(const std::string& sub, const std::vector<ExpandedArg>& args, const ast::SourceLocation& loc)
+    {
+        if (sub != "TOUPPER" && sub != "TOLOWER" && sub != "STRIP" && sub != "LENGTH" && sub != "MAKE_C_IDENTIFIER") {
+            return false;
+        }
+        if (args.size() != 3) {
+            throw_error(loc, "string(" + sub + ") requires <string> <out_var>");
+        }
+        const std::string& src = args[1].text;
+        if (sub == "LENGTH") {
+            set(args[2].text, std::to_string(src.size()));
+        } else if (sub == "TOUPPER") {
+            set(args[2].text, to_upper_ascii(src));
+        } else if (sub == "TOLOWER") {
+            set(args[2].text, to_lower(src));
+        } else if (sub == "STRIP") {
+            set(args[2].text, strip_ascii_whitespace(src));
+        } else {
+            set(args[2].text, make_c_identifier(src));
+        }
+        return true;
+    }
+
     /// @brief Throw a formatted `std::runtime_error` with `file:line:col` context.
     /// @param loc Error source location.
     /// @param message Diagnostic text.

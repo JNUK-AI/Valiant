@@ -34,7 +34,10 @@ public:
         ofs << content;
     }
 
-    const std::filesystem::path& path() const { return path_; }
+    const std::filesystem::path& path() const
+    {
+        return path_;
+    }
 
 private:
     std::filesystem::path path_;
@@ -176,7 +179,8 @@ TEST(Phase3Makefile, RejectsUnsupportedSourceExtensionAndMatchesCmake)
 
     valiant::parser::Parser parser(cmake, "CMakeLists.txt");
     valiant::model::ProjectModelBuilder builder(ws.path());
-    ws.write_file("valiant_build/Makefile", gen.generate(builder.build(parser.parse()), ws.path(), ws.path() / "valiant_build"));
+    ws.write_file(
+        "valiant_build/Makefile", gen.generate(builder.build(parser.parse()), ws.path(), ws.path() / "valiant_build"));
 
     const std::string v_cmd = "CCACHE_DISABLE=1 make -C \"" + (ws.path() / "valiant_build").string() + "\" >/dev/null";
     ASSERT_EQ(std::system(v_cmd.c_str()), 0);
@@ -191,7 +195,8 @@ TEST(Phase3Makefile, RejectsUnsupportedSourceExtensionAndMatchesCmake)
     if (std::system("command -v cmake >/dev/null 2>&1") == 0) {
         const std::string cm_cfg = "CCACHE_DISABLE=1 cmake -S \"" + ws.path().string() + "\" -B \""
             + (ws.path() / "cm_build").string() + "\" -DCMAKE_CXX_COMPILER=/usr/bin/g++ >/dev/null 2>&1";
-        const std::string cm_bld = "CCACHE_DISABLE=1 cmake --build \"" + (ws.path() / "cm_build").string() + "\" >/dev/null";
+        const std::string cm_bld
+            = "CCACHE_DISABLE=1 cmake --build \"" + (ws.path() / "cm_build").string() + "\" >/dev/null";
         ASSERT_EQ(std::system(cm_cfg.c_str()), 0);
         ASSERT_EQ(std::system(cm_bld.c_str()), 0);
         EXPECT_EQ(std::system(("\"" + (ws.path() / "cm_build/equiv_app").string() + "\"").c_str()), v_status);
@@ -322,28 +327,29 @@ TEST(Phase3Makefile, BuildsCustomRulesCompileOptionsAndCleanTargets)
         "#endif\n"
         "int main() { return CUSTOM_VAL == 42 ? 0 : 1; }\n");
 
-    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
-                              "project(CustomBuild LANGUAGES CXX)\n"
-                              "set(CMAKE_CXX_STANDARD 20)\n"
-                              "set(CMAKE_CXX_EXTENSIONS OFF)\n"
-                              "add_executable(app src/main.cpp)\n"
-                              "target_compile_options(app PRIVATE -DCUSTOM_VAL=42 -Wall)\n"
-                              "add_custom_command(\n"
-                              "    OUTPUT \"${CMAKE_CURRENT_BINARY_DIR}/gen/hello.txt\"\n"
-                              "    COMMAND ${CMAKE_COMMAND} -E remove -f \"${CMAKE_CURRENT_BINARY_DIR}/gen/hello.txt\"\n"
-                              "    COMMAND sh -c \"echo 'hello world' > gen/hello.txt\"\n"
-                              "    WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}\"\n"
-                              "    COMMENT \"Generating hello.txt with spaces\"\n"
-                              "    VERBATIM\n"
-                              ")\n"
-                              "add_custom_target(gen_all ALL\n"
-                              "    DEPENDS \"${CMAKE_CURRENT_BINARY_DIR}/gen/hello.txt\"\n"
-                              ")\n"
-                              "add_custom_target(side_note\n"
-                              "    COMMAND printf '%s\\\\n' \"it's ok $PATH\"\n"
-                              "    COMMENT \"Printing quoted note\"\n"
-                              "    VERBATIM\n"
-                              ")\n";
+    const std::string cmake
+        = "cmake_minimum_required(VERSION 3.25)\n"
+          "project(CustomBuild LANGUAGES CXX)\n"
+          "set(CMAKE_CXX_STANDARD 20)\n"
+          "set(CMAKE_CXX_EXTENSIONS OFF)\n"
+          "add_executable(app src/main.cpp)\n"
+          "target_compile_options(app PRIVATE -DCUSTOM_VAL=42 -Wall)\n"
+          "add_custom_command(\n"
+          "    OUTPUT \"${CMAKE_CURRENT_BINARY_DIR}/gen/hello.txt\"\n"
+          "    COMMAND ${CMAKE_COMMAND} -E remove -f \"${CMAKE_CURRENT_BINARY_DIR}/gen/hello.txt\"\n"
+          "    COMMAND sh -c \"echo 'hello world' > gen/hello.txt\"\n"
+          "    WORKING_DIRECTORY \"${CMAKE_CURRENT_BINARY_DIR}\"\n"
+          "    COMMENT \"Generating hello.txt with spaces\"\n"
+          "    VERBATIM\n"
+          ")\n"
+          "add_custom_target(gen_all ALL\n"
+          "    DEPENDS \"${CMAKE_CURRENT_BINARY_DIR}/gen/hello.txt\"\n"
+          ")\n"
+          "add_custom_target(side_note\n"
+          "    COMMAND printf '%s\\\\n' \"it's ok $PATH\"\n"
+          "    COMMENT \"Printing quoted note\"\n"
+          "    VERBATIM\n"
+          ")\n";
 
     const std::filesystem::path self_candidate = std::filesystem::exists("build/valiant")
         ? std::filesystem::path("build/valiant")
@@ -352,7 +358,7 @@ TEST(Phase3Makefile, BuildsCustomRulesCompileOptionsAndCleanTargets)
         ? std::filesystem::weakly_canonical(self_candidate).generic_string()
         : "valiant";
     valiant::parser::Parser parser(cmake, "CMakeLists.txt");
-    valiant::model::ProjectModelBuilder builder(ws.path(), { }, ws.path(), self_cmd);
+    valiant::model::ProjectModelBuilder builder(ws.path(), {}, ws.path(), self_cmd);
     const valiant::model::Project project = builder.build(parser.parse());
 
     valiant::codegen::MakefileGenerator gen;
@@ -393,8 +399,7 @@ TEST(Phase3Makefile, BuildsAndRunsSequentialTestTarget)
     valiant::model::ProjectModelBuilder builder(ws.path());
     valiant::codegen::MakefileGenerator gen;
     const std::string mk_pass = gen.generate(
-        builder.build(valiant::parser::Parser(cmake_pass, "CMakeLists.txt").parse()),
-        ws.path(), ws.path());
+        builder.build(valiant::parser::Parser(cmake_pass, "CMakeLists.txt").parse()), ws.path(), ws.path());
     ws.write_file("Makefile", mk_pass);
 
     EXPECT_NE(mk_pass.find("test:\n"), std::string::npos);
@@ -408,7 +413,9 @@ TEST(Phase3Makefile, BuildsAndRunsSequentialTestTarget)
                                    "add_executable(fail_bin src/fail.cpp)\n"
                                    "enable_testing()\n"
                                    "add_test(NAME exe_fail COMMAND fail_bin)\n";
-    ws.write_file("Makefile", gen.generate(builder.build(valiant::parser::Parser(cmake_fail, "CMakeLists.txt").parse()), ws.path(), ws.path()));
+    ws.write_file("Makefile",
+        gen.generate(
+            builder.build(valiant::parser::Parser(cmake_fail, "CMakeLists.txt").parse()), ws.path(), ws.path()));
     EXPECT_EQ(std::system(("CCACHE_DISABLE=1 make -C \"" + ws.path().string() + "\" >/dev/null").c_str()), 0);
     EXPECT_NE(std::system(("make -C \"" + ws.path().string() + "\" test >/dev/null 2>&1").c_str()), 0);
 }
@@ -422,25 +429,27 @@ TEST(Phase3Makefile, BuildsVictoriOsStyleScriptedProjectWithGTest)
         "#include \"magic.h\"\n"
         "TEST(Scripted, MagicIs42) { EXPECT_EQ(MAGIC_VAL, 42); }\n");
 
-    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
-                              "project(ScriptedGTest LANGUAGES CXX)\n"
-                              "set(CMAKE_CXX_STANDARD 23)\n"
-                              "set(CMAKE_CXX_EXTENSIONS OFF)\n"
-                              "find_package(GTest REQUIRED)\n"
-                              "set(MAGIC 42)\n"
-                              "configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/tpl.in\" \"${CMAKE_CURRENT_BINARY_DIR}/inc/magic.h\" @ONLY)\n"
-                              "add_executable(unit_runner src/test_main.cpp)\n"
-                              "target_include_directories(unit_runner PRIVATE \"${CMAKE_CURRENT_BINARY_DIR}/inc\")\n"
-                              "target_compile_options(unit_runner PRIVATE -Wall -Wextra -Werror)\n"
-                              "target_link_libraries(unit_runner PRIVATE GTest::gtest_main)\n"
-                              "enable_testing()\n"
-                              "add_test(NAME unit_runner_test COMMAND unit_runner)\n";
+    const std::string cmake
+        = "cmake_minimum_required(VERSION 3.25)\n"
+          "project(ScriptedGTest LANGUAGES CXX)\n"
+          "set(CMAKE_CXX_STANDARD 23)\n"
+          "set(CMAKE_CXX_EXTENSIONS OFF)\n"
+          "find_package(GTest REQUIRED)\n"
+          "set(MAGIC 42)\n"
+          "configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/tpl.in\" \"${CMAKE_CURRENT_BINARY_DIR}/inc/magic.h\" @ONLY)\n"
+          "add_executable(unit_runner src/test_main.cpp)\n"
+          "target_include_directories(unit_runner PRIVATE \"${CMAKE_CURRENT_BINARY_DIR}/inc\")\n"
+          "target_compile_options(unit_runner PRIVATE -Wall -Wextra -Werror)\n"
+          "target_link_libraries(unit_runner PRIVATE GTest::gtest_main)\n"
+          "enable_testing()\n"
+          "add_test(NAME unit_runner_test COMMAND unit_runner)\n";
 
     const std::filesystem::path bld = ws.path() / "bld";
     std::filesystem::create_directories(bld);
-    valiant::model::ProjectModelBuilder builder(ws.path(), { }, bld, "valiant");
+    valiant::model::ProjectModelBuilder builder(ws.path(), {}, bld, "valiant");
     valiant::codegen::MakefileGenerator gen;
-    ws.write_file("bld/Makefile", gen.generate(builder.build(valiant::parser::Parser(cmake, "CMakeLists.txt").parse()), ws.path(), bld));
+    ws.write_file("bld/Makefile",
+        gen.generate(builder.build(valiant::parser::Parser(cmake, "CMakeLists.txt").parse()), ws.path(), bld));
 
     EXPECT_EQ(std::system(("make -C \"" + bld.string() + "\" -n >/dev/null").c_str()), 0);
     EXPECT_EQ(std::system(("CCACHE_DISABLE=1 make -C \"" + bld.string() + "\" >/dev/null").c_str()), 0);
@@ -468,7 +477,8 @@ TEST(Phase3Makefile, BuildsSubdirectoryScriptModeAndSourceCompileOptions)
         "set(GEN_HDR \"${CMAKE_CURRENT_BINARY_DIR}/gen.hpp\")\n"
         "add_custom_command(\n"
         "    OUTPUT \"${GEN_HDR}\"\n"
-        "    COMMAND ${CMAKE_COMMAND} \"-DIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/val.txt\" \"-DOUT_FILE=${GEN_HDR}\" -P \"${CMAKE_CURRENT_SOURCE_DIR}/gen.cmake\"\n"
+        "    COMMAND ${CMAKE_COMMAND} \"-DIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/val.txt\" \"-DOUT_FILE=${GEN_HDR}\" -P "
+        "\"${CMAKE_CURRENT_SOURCE_DIR}/gen.cmake\"\n"
         "    DEPENDS \"${CMAKE_CURRENT_SOURCE_DIR}/val.txt\" \"${CMAKE_CURRENT_SOURCE_DIR}/gen.cmake\"\n"
         "    VERBATIM\n"
         ")\n"
@@ -495,13 +505,12 @@ TEST(Phase3Makefile, BuildsSubdirectoryScriptModeAndSourceCompileOptions)
     const std::filesystem::path bld = ws.path() / "bld";
     std::filesystem::create_directories(bld);
 
-    valiant::model::ProjectModelBuilder builder(ws.path(), { }, bld, self_cmd);
+    valiant::model::ProjectModelBuilder builder(ws.path(), {}, bld, self_cmd);
     std::ifstream ifs(ws.path() / "CMakeLists.txt");
     std::string cmake((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
     valiant::codegen::MakefileGenerator gen;
     const std::string makefile = gen.generate(
-        builder.build(valiant::parser::Parser(cmake, (ws.path() / "CMakeLists.txt").string()).parse()),
-        ws.path(), bld);
+        builder.build(valiant::parser::Parser(cmake, (ws.path() / "CMakeLists.txt").string()).parse()), ws.path(), bld);
     ws.write_file("bld/Makefile", makefile);
 
     EXPECT_NE(makefile.find("-DPER_FILE_DEF=0"), std::string::npos);

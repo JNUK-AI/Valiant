@@ -63,11 +63,12 @@ feat(ast)!: change SourceLocation field layout
 - Recommended scopes: `ast`, `parser`, `model`, `codegen`, `cli`, `sysml`, `verify`.
 - Separate the body from the subject with a blank line.
 - Explain why the change matters and list affected `REQ-VL-XXX` IDs and verification evidence.
+- For substantive commits, add a dated engineering report under `docs/reports/commits/` or include a justified `Report-Exempt:` trailer.
 - For incompatible changes, add `!` before `:` and describe migration in a `BREAKING CHANGE:` footer.
 
 ## Local Git Setup
 
-Run these commands once per clone to enable `.githooks/commit-msg` and `.gitmessage`:
+Run these commands once per clone to enable `.githooks/pre-commit`, `.githooks/commit-msg`, and `.gitmessage`:
 
 ```sh
 git config --local core.hooksPath .githooks
