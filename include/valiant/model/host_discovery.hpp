@@ -5,9 +5,11 @@
 
 #include <cerrno>
 #include <cstdlib>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <poll.h>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -210,10 +212,7 @@ public:
         ::close(err_pipe[1]);
 
         ProcessResult result;
-        result.stdout_text = drain_fd(out_pipe[0]);
-        result.stderr_text = drain_fd(err_pipe[0]);
-        ::close(out_pipe[0]);
-        ::close(err_pipe[0]);
+        drain_process_pipes(out_pipe[0], err_pipe[0], result, loc);
         result.exit_code = wait_for_child(pid, loc);
         return result;
     }
@@ -300,25 +299,84 @@ private:
         return ::access(path.c_str(), X_OK) == 0;
     }
 
-    /// @brief Drain all available bytes from a `POSIX` pipe file descriptor.
-    /// @param fd Readable file descriptor.
-    /// @return Collected byte string.
+    /// @brief Set `O_NONBLOCK` on a readable pipe file descriptor.
+    /// @param fd Pipe file descriptor to update.
     /// @satisfies REQ-VL-020
-    static std::string drain_fd(int fd)
+    static void set_nonblocking(int fd) noexcept
     {
-        std::string out;
-        char buf[4096];
+        const int flags = ::fcntl(fd, F_GETFL, 0);
+        if (flags >= 0) {
+            (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+        }
+    }
+
+    /// @brief Close a file descriptor when open and mark it invalid.
+    /// @param fd File descriptor reference reset to `-1`.
+    /// @satisfies REQ-VL-020
+    static void close_if_open(int& fd) noexcept
+    {
+        if (fd >= 0) {
+            ::close(fd);
+            fd = -1;
+        }
+    }
+
+    /// @brief Read all currently available bytes from one non-blocking pipe descriptor.
+    /// @param fd Readable pipe file descriptor, closed and set to `-1` at `EOF` or error.
+    /// @param dst Destination buffer receiving read bytes.
+    /// @satisfies REQ-VL-020
+    static void read_nonblocking_pipe(int& fd, std::string& dst)
+    {
+        constexpr std::size_t kPipeChunkBytes = 4096;
+        char buf[kPipeChunkBytes];
         while (true) {
             const ssize_t n = ::read(fd, buf, sizeof(buf));
             if (n > 0) {
-                out.append(buf, static_cast<std::size_t>(n));
-            } else if (n == 0) {
-                break;
-            } else if (errno != EINTR) {
-                break;
+                dst.append(buf, static_cast<std::size_t>(n));
+                continue;
+            }
+            if (n < 0 && errno == EINTR) {
+                continue;
+            }
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                return;
+            }
+            close_if_open(fd);
+            return;
+        }
+    }
+
+    /// @brief Drain stdout and stderr pipes concurrently using `POSIX` `poll`.
+    /// @param out_fd Readable stdout pipe descriptor, closed on return.
+    /// @param err_fd Readable stderr pipe descriptor, closed on return.
+    /// @param result Output record collecting both byte streams.
+    /// @param loc Source location for error diagnostics.
+    /// @satisfies REQ-VL-020
+    static void drain_process_pipes(int& out_fd, int& err_fd, ProcessResult& result, const ast::SourceLocation& loc)
+    {
+        set_nonblocking(out_fd);
+        set_nonblocking(err_fd);
+        while (out_fd >= 0 || err_fd >= 0) {
+            struct pollfd fds[2] {
+                { out_fd, POLLIN, 0 },
+                { err_fd, POLLIN, 0 },
+            };
+            const int ready = ::poll(fds, 2, -1);
+            if (ready < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                close_if_open(out_fd);
+                close_if_open(err_fd);
+                throw_error(loc, "execute_process failed polling pipes");
+            }
+            if (out_fd >= 0 && fds[0].revents != 0) {
+                read_nonblocking_pipe(out_fd, result.stdout_text);
+            }
+            if (err_fd >= 0 && fds[1].revents != 0) {
+                read_nonblocking_pipe(err_fd, result.stderr_text);
             }
         }
-        return out;
     }
 
     /// @brief Close both ends of a pipe descriptor pair when open.

@@ -223,8 +223,8 @@ id = "unit_phase2_model"
 category = "unit"
 driver = "command"
 cmd = ["{build_dir}/test_phase2_model"]
-stdout_regex = "22 tests"
-tests_run = 22
+stdout_regex = "26 tests"
+tests_run = 26
 
 [[testing.gates]]
 id = "performance_cli"
@@ -239,8 +239,8 @@ id = "unit_phase3_makefile"
 category = "unit"
 driver = "command"
 cmd = ["{build_dir}/test_phase3_makefile"]
-stdout_regex = "10 tests"
-tests_run = 10
+stdout_regex = "13 tests"
+tests_run = 13
 
 [[testing.gates]]
 id = "smoke_cli"
@@ -254,8 +254,8 @@ id = "integration_pipeline"
 category = "integration"
 driver = "command"
 cmd = ["{build_dir}/test_phase3_makefile", "--gtest_filter=*Builds*"]
-stdout_regex = "7 tests"
-tests_run = 7
+stdout_regex = "9 tests"
+tests_run = 9
 
 [[testing.gates]]
 id = "system_bootstrap"
@@ -284,8 +284,8 @@ id = "resilience_faults"
 category = "resilience"
 driver = "command"
 cmd = ["{build_dir}/test_phase2_model", "--gtest_filter=*Rejects*"]
-stdout_regex = "13 tests"
-tests_run = 13
+stdout_regex = "15 tests"
+tests_run = 15
 
 [[testing.gates]]
 id = "usability_cli"

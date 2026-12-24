@@ -132,7 +132,7 @@ package ValiantVerification {
         doc /* Traces duplicate target name detection in the project model registry. */
         @VerificationTrace {
             requirementId = "REQ-VL-008";
-            proofScope = "REQ-VL-008: Distinct targets in a project cannot share the same target name.";
+            proofScope = "REQ-VL-008: Registered target names stay unique, non-reserved, and syntactically safe.";
             subsystem = "ProjectModel";
             status = "verified";
             targetPhase = "Phase 2";
@@ -276,7 +276,7 @@ package ValiantVerification {
         doc /* Traces relative path resolution for sources and build objects. */
         @VerificationTrace {
             requirementId = "REQ-VL-016";
-            proofScope = "REQ-VL-016: Object paths stay under build/<target>/ and sources resolve from buildDir.";
+            proofScope = "REQ-VL-016: Contained artefacts and distinct object paths stay under buildDir.";
             subsystem = "MakefileGenerator";
             status = "verified";
             targetPhase = "Phase 3";
@@ -384,7 +384,7 @@ package ValiantVerification {
         doc /* Traces POSIX.1-2024 emission and safe shell quoting for custom rules and target compile options. */
         @VerificationTrace {
             requirementId = "REQ-VL-022";
-            proofScope = "REQ-VL-022: Every custom command output and custom target emits a quoted POSIX.1-2024 rule.";
+            proofScope = "REQ-VL-022: Custom rules emit quoted POSIX.1-2024 recipes and run multi-output commands once.";
             subsystem = "MakefileGenerator";
             status = "verified";
             targetPhase = "Phase 3";
@@ -438,7 +438,7 @@ package ValiantVerification {
         doc /* Traces fail-closed evaluation of string commands, integer math expressions, and script mode. */
         @VerificationTrace {
             requirementId = "REQ-VL-025";
-            proofScope = "REQ-VL-025: Division by zero and invalid string or script inputs fail closed.";
+            proofScope = "REQ-VL-025: Arithmetic overflow, division by zero, and invalid string or script inputs fail closed.";
             subsystem = "ProjectModel";
             status = "verified";
             targetPhase = "Phase 2";

@@ -149,10 +149,11 @@ package ValiantProjectModel {
     }
 
     constraint def TargetNameUniquenessConstraint {
-        doc /* VC-8: Distinct targets in a project cannot share the same target name. */
+        doc /* VC-8: Registered target names stay unique, non-reserved, and syntactically safe. */
         in attribute targetNameCount : ScalarValues::Natural;
         in attribute uniqueTargetNameCount : ScalarValues::Natural;
-        targetNameCount == uniqueTargetNameCount
+        in attribute allNamesSafeAndUnreserved : ScalarValues::Boolean;
+        (targetNameCount == uniqueTargetNameCount) and allNamesSafeAndUnreserved
     }
 
     constraint def TargetReferenceIntegrityConstraint {
@@ -225,11 +226,12 @@ package ValiantProjectModel {
     }
 
     constraint def StringMathScriptConstraint {
-        doc /* VC-25: Division by zero and invalid string or script inputs fail closed. */
+        doc /* VC-25: Arithmetic overflow, division by zero, and invalid string or script inputs fail closed. */
         in attribute divisorIsZero : ScalarValues::Boolean;
+        in attribute withinInt64Bounds : ScalarValues::Boolean;
         in attribute validOperation : ScalarValues::Boolean;
         in attribute accepted : ScalarValues::Boolean;
-        accepted implies (validOperation and not divisorIsZero)
+        accepted implies (validOperation and not divisorIsZero and withinInt64Bounds)
     }
 
     constraint def SubdirectorySourcePropConstraint {

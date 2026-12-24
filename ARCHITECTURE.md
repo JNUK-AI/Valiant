@@ -1,12 +1,12 @@
 # Valiant Architecture
 
-Valiant is a model-driven, formally verified C++23 CMake builder targeting `POSIX.1-2024`. The `SysML` v2 model defines correctness. C++23 header modules implement the pipeline, and Vanguard (`tools/vanguard`) verifies every gate.
+Valiant is a model-driven, formally modelled C++23 CMake builder targeting `POSIX.1-2024`. The `SysML` v2 model defines correctness. C++23 header modules implement the pipeline, and Vanguard (`tools/vanguard`) verifies every gate.
 
 ## Design Goals
 
 - **Model-Driven Correctness:** Keep `models/sysml/*.sysml` authoritative for AST types, project model rules, Makefile output, ABI values, and module dependencies.
 - **Fail-Closed Errors:** Abort immediately on invalid syntax, model errors, or unsupported extensions. Throw `std::runtime_error` with `file:line:col` context.
-- **Header-Centric Modularity:** Place verified library logic in `include/valiant/<module>/*.hpp` so `gcov`, `libFuzzer`, Doxygen AST, and `DAG` checks cover every line.
+- **Header-Centric Modularity:** Place core library logic in `include/valiant/<module>/*.hpp` so `gcov`, `libFuzzer`, Doxygen AST, and `DAG` checks cover every line.
 - **Deterministic Emission:** Emit targets in topological dependency order with repeatable variable and rule layouts.
 - **Standard Library and Shared `libs` Only:** Depend only on the C++23 standard library and `POSIX.1-2024`. Reuse, extend, or add any non-standard library under `../victorios/userspace/libs/`.
 
@@ -25,8 +25,8 @@ CMakeLists.txt (text input)
 ```
 
 - **Phase 1 (`ValiantParser`, `AstVisitor`, `Serializer`):** Parses commands, line comments, `#[[...]]` bracket comments, whitespace, quoted arguments, unquoted legacy arguments, and bracket arguments. Decodes `\t`, `\r`, `\n`, `\;`, and non-alphanumeric escapes, and rejects alphanumeric escapes. Preserves `${}`, `$ENV{}`, and `$CACHE{}` verbatim with one-based `SourceLocation` spans and `serialize` round-trip checks (`VC-1` to `VC-7`).
-- **Phase 2 (`ProjectModelBuilder`, `ScriptState`, `HostDiscovery`):** Interprets 31 commands covering scripting, strings, arithmetic, subdirectories, options, host discovery, custom rules, compile options, and tests. Checks target uniqueness (`VC-8`), references (`VC-9`), sources (`VC-10`), `DAG` acyclicity (`VC-11`), and command coverage (`VC-12`). Enforces scoping (`VC-18`), depth bounds (`VC-19`), discovery (`VC-20`), custom rules (`VC-21`), and options (`VC-24`). Validates string or math checks (`VC-25`) and subdirectory properties (`VC-26`).
-- **Phase 3 (`MakefileGenerator`):** Emits `.POSIX:`, `:::=` toolchain macros (`CC`, `CXX`, `AS`, `AR`, `CFLAGS`, `CXXFLAGS`, `ASFLAGS`), and per-target `_SOURCES`, `_OBJECTS`, `_INCLUDES`, and optional `_COMPILE_OPTIONS` macros. Rebases paths for out-of-source `-S`/`-B` builds and maps objects under `build/<target>/` (`..` mapped to `__up__`). Emits explicit compile rules with `$(@D)` for `.c`, `.cpp`, `.s`, and `.S` (`VC-17`), `ar rcs` archives, and `-shared -fPIC` shared links (`-Wl,-rpath,'$$ORIGIN'`). Orders static links in reverse-topological order (`VC-14`, `VC-15`), emits quoted custom rules (`VC-22`), sequential `test` targets (`VC-23`), and `all`/`clean`/`.PHONY` rules (`VC-13`, `VC-16`).
+- **Phase 2 (`ProjectModelBuilder`, `ScriptState`, `HostDiscovery`):** Interprets 31 commands covering scripting, strings, checked 64-bit arithmetic, subdirectories, options, host discovery, custom rules, compile options, and tests. Seeds global variables from configure-mode `-D` definitions and drains subprocess `stdout` and `stderr` pipes concurrently with `POSIX` `poll` (`VC-20`). Checks target uniqueness and safe non-reserved names (`VC-8`), references (`VC-9`), sources (`VC-10`), `DAG` acyclicity (`VC-11`), and command coverage (`VC-12`). Enforces lexical scoping (`VC-18`), depth bounds (`VC-19`), custom rules (`VC-21`), options (`VC-24`), string or math bounds (`VC-25`), and subdirectories (`VC-26`).
+- **Phase 3 (`MakefileGenerator`):** Emits `.POSIX:`, `:::=` toolchain macros (`CC`, `CXX`, `AS`, `AR`, `CFLAGS`, `CXXFLAGS`, `ASFLAGS`), and collision-free per-target `_SOURCES`, `_OBJECTS`, `_INCLUDES`, and `_COMPILE_OPTIONS` macros. Validates artefact containment and `Make` path safety fail-closed, rebases out-of-source `-S`/`-B` paths, and preserves extensions under `build/<prefix>/<path>.o` (`..` mapped to `__up__`). Emits explicit compile rules with `$(@D)` for `.c`, `.cpp`, `.s`, and `.S` (`VC-17`), `ar rcs` archives, and `-shared -fPIC` shared links (`-Wl,-rpath,'$$ORIGIN'`). Orders static links reverse-topologically (`VC-14`, `VC-15`), guards multi-output custom commands with `build/.stamps/` files (`VC-22`), and emits `test`/`all`/`clean`/`.PHONY` rules (`VC-13`, `VC-16`, `VC-23`).
 
 ### Scope Boundaries
 
@@ -49,6 +49,7 @@ Valiant builds itself without `CMake` or `CTest` using a two-stage `POSIX.1-2024
 
 | Path | Responsibility |
 | :--- | :--- |
+| `LICENSE` | `MIT` licence covering `Valiant` sources, models, proofs, tests, and documentation. |
 | `Makefile` | Root `POSIX.1-2024` self-hosting bootstrap, installation rules, fixed-point check, and Vanguard gate runner. |
 | `CMakeLists.txt` | Valiant's own build definition parsed during self-hosting bootstrap. |
 | `models/sysml/` | `SysML` v2 specification: AST, project model, Makefile model, ABI, requirements, architecture, and traces. |
@@ -56,8 +57,9 @@ Valiant builds itself without `CMake` or `CTest` using a two-stage `POSIX.1-2024
 | `include/valiant/parser/` | Recursive-descent `Parser` class with escape decoding, variable preservation, and bracket matching. |
 | `include/valiant/model/` | `ScriptState`, `HostDiscovery`, `ProjectModelBuilder`, custom rules, tests, and `DAG` cycle checks. |
 | `include/valiant/codegen/` | `MakefileGenerator` emitting topological rules, compile options, object rules, custom rules, and `test` targets. |
-| `src/cli/` | Thin `valiant` CLI entry point (`main.cpp`) documented in `verification/TCB.md`. |
+| `src/cli/` | Thin `valiant` `CLI` entry point (`main.cpp`) supporting `-S`/`-B`, `-D`, `-P`, and `-E` modes. |
 | `docs/Doxyfile.in` | `Doxygen` configuration template defining the `@satisfies` alias and XML output. |
+| `docs/reports/commits/` | Dated commit engineering reports and `SVG` diff profiles validated by Vanguard `commit-report`. |
 | `verification/` | `toolchain.lock`, `TCB.md`, per-requirement `Z3` `SMT` scripts, and `ValiantPipeline.tla`. |
 | `tests/host/` | GoogleTest unit tests, property-based tests, live `make` builds, out-of-source tests, and `CMake` equivalence tests. |
 | `fuzz/` | `libFuzzer` harness (`parser_fuzz.cpp`) compiled with `ASan` and `UBSan`. |
@@ -91,7 +93,7 @@ Valiant builds itself without `CMake` or `CTest` using a two-stage `POSIX.1-2024
 
 - **Phase 1 AST:** `SourceLocation` (`line`, `column`, `offset`, `file`), `QuotedArgument`, `UnquotedArgument` (`is_legacy`), `BracketArgument` (`bracket_count`), `Argument`, `Command` (`is_quoted_name`), and `File`.
 - **Phase 2 Model:** `TargetType`, `VisibilityScope`, `Target` (`sources`, `header_deps`, `include_dirs`, `public_include_dirs`, `compile_options`, `links`, `public_links`, `link_dirs`, `topo_order`, `loc`), and `Project`. Adds `source_compile_options`, `CustomCommand`, `CustomTarget`, `ImportedTarget`, `TestSpec`, `ScriptState`, and `HostDiscovery` for scripting, discovery, and test registries.
-- **Phase 3 Layout:** Makefiles open with `.POSIX:` and `:::=` macro bindings. Object files sit under `build/<target>/` (`build/app/src/main.o`). Source and include paths rebase relative to `build_dir`, and compile rules use `$(@D)` with `<target>_SOURCES`, `<target>_OBJECTS`, and `<target>_INCLUDES`. Emits optional `<target>_COMPILE_OPTIONS`, per-source compile options, header prerequisites, quoted custom rules, and sequential `test` rules.
+- **Phase 3 Layout:** Makefiles open with `.POSIX:` and `:::=` macro bindings. Prefix-free macro encoding maps target names to `<prefix>_SOURCES`, `<prefix>_OBJECTS`, and `<prefix>_INCLUDES`, and extension-preserving object paths sit under `build/<prefix>/` (`build/app/src/main.cpp.o`). Source and include paths rebase relative to `build_dir` after fail-closed containment and character checks, and compile rules use `$(@D)`. Emits optional `<prefix>_COMPILE_OPTIONS`, per-source compile options, header prerequisites, `build/.stamps/` multi-output custom rules, and sequential `test` rules.
 - **ABI Refinement:** `models/sysml/valiant_abi.sysml` binds `TargetTypeAbiSpec`, `LinkVisibilityAbiSpec`, `EnabledLanguageAbiSpec`, and `ValiantConstantsAbiSpec` (`kSupportedCommandCount = 31`, `kSupportedSourceExtCount = 4`).
 
 ## Vanguard Verification Pipeline
@@ -107,7 +109,7 @@ INIT
   -> 26 per-requirement Z3 SMT obligations (unsat counterexample, sat witness, sat mutant)
   -> TLA+ / TLC state-machine check (ValiantPipeline.tla)
   -> 11-discipline test matrix with executed-test closure (unit, smoke, integration, system, coverage, fuzz, performance, security, resilience, usability, accessibility)
-  -> Quality gates (format, doxygen AST coverage, ASD-STE100, British English, SI units, module DAG)
+  -> Quality gates (format, doxygen AST coverage, ASD-STE100, British English, SI units, module DAG, commit-report)
   -> PASS (report and traceability matrix emitted)
 ```
 

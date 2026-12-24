@@ -80,7 +80,7 @@ package ValiantRequirements {
     }
 
     requirement def <'REQ-VL-008'> VC8_TargetUniqueness {
-        doc /* Valiant shall reject duplicate target names within the same project model with source location diagnostics. */
+        doc /* Valiant shall reject duplicate, reserved, or unsafe target names within the project model with source location diagnostics. */
         @NormativeRef {
             'standard' = "CMake Command Reference";
             volume = "1";
@@ -168,7 +168,7 @@ package ValiantRequirements {
     }
 
     requirement def <'REQ-VL-016'> VC16_PathCorrectness {
-        doc /* Valiant shall resolve source and object paths relative to the emitted Makefile location. */
+        doc /* Valiant shall resolve contained artefact, object, and source paths relative to the emitted Makefile location. */
         @NormativeRef {
             'standard' = "POSIX.1-2024";
             volume = "Base Definitions";

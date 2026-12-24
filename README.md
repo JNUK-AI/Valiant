@@ -2,7 +2,14 @@
 
 # Valiant
 
-**Valiant** is a formally verified C++23 build system for `POSIX.1-2024`. It reads a `CMakeLists.txt` subset and generates portable `POSIX.1-2024` Makefiles.
+**Valiant** is a formally modelled and extensively tested C++23 build system for `POSIX.1-2024`. It reads a `CMakeLists.txt` subset and generates portable `POSIX.1-2024` Makefiles.
+
+## Prerequisites
+
+- A `C++23` compiler toolchain (`c++`, `cc`, and `ar`) and a `POSIX.1-2024` `make` utility.
+- System `GoogleTest` headers and libraries (`gtest`, `gtest_main`, and `pthread`), linked during the default `make` bootstrap in `CMakeLists.txt`.
+- `Python` 3, `clang++` (`libFuzzer`, `ASan`, and `UBSan`), `g++` with `gcov`, `clang-format`, and `Doxygen` for quality gates.
+- A provisioned `VANGUARD_TOOLS_DIR` cache containing `syster`, `Z3`, and `OpenJDK` with `TLC` for `sysml-verify`.
 
 ## Quick Start
 
@@ -37,7 +44,8 @@ make -C path/to/build
 - `-S <source_dir>`: Directory containing `CMakeLists.txt` (defaults to `.`).
 - `-B <build_dir>`: Output directory for `Makefile` and `build/` artefacts (defaults to `.`).
 - `-E <command> [args...]`: Run built-in `remove [-f]` or `make_directory` utility commands.
-- `-D<VAR>=<VAL>`, `-P <script>`: Execute a standalone `CMake` script with variable definitions.
+- `-D<VAR>=<VAL>`: Define initial variables for project configuration or `-P` script execution.
+- `-P <script>`: Execute a standalone `CMake` script without `Makefile` generation.
 - `-h`, `--help`: Print usage instructions and exit.
 
 ## Supported `CMake` Subset
@@ -75,6 +83,12 @@ Run tests and all Vanguard verification gates (including the 11-discipline test 
 make verify
 ```
 
+Provision the pinned verification tools (`syster`, `Z3`, and `TLC`) into `.cache/verify-tools` once per clone:
+
+```bash
+python3 tools/vanguard/scripts/provision_tools.py --tools-dir .cache/verify-tools
+```
+
 ## Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): Three-phase pipeline, `SysML` v2 package map, module `DAG`, ABI refinement, and Vanguard gates.
@@ -84,4 +98,8 @@ make verify
 
 ## Naming
 
-Valiant honours `HMS` Valiant (1915), a *Queen Elizabeth*-class battleship and cornerstone of the Royal Navy battle fleet. The name conveys reliable, heavy-duty construction and suits a formally verified build system.
+Valiant honours `HMS` Valiant (1915), a *Queen Elizabeth*-class battleship and cornerstone of the Royal Navy battle fleet. The name conveys reliable, heavy-duty construction and suits a high-assurance build system.
+
+## Licence
+
+Valiant uses the `MIT` Licence. See [LICENSE](LICENSE) for the full licence terms.

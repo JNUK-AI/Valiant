@@ -4,6 +4,7 @@
 #include "valiant/model/project_model.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <filesystem>
 #include <queue>
@@ -53,6 +54,7 @@ public:
         });
 
         const EmitPaths paths { abs_src, abs_build, src_from_build };
+        validate_project_paths(project, ordered_targets, paths);
         std::ostringstream out;
         emit_header(out, project);
         emit_target_variables(out, project, ordered_targets, src_from_build);
@@ -103,7 +105,7 @@ public:
                 sanitized /= part;
             }
         }
-        sanitized.replace_extension(".o");
+        sanitized += ".o";
         return (std::filesystem::path("build") / macro_prefix(target_name) / sanitized).generic_string();
     }
 
@@ -206,19 +208,139 @@ private:
         return ext == ".s" || ext == ".S";
     }
 
-    /// @brief Sanitise a target name into a valid `Make` macro prefix.
+    /// @brief Return true when `c` is safe inside a `POSIX.1-2024` `Make` path token.
+    /// @param c Character to inspect.
+    /// @return `true` for ASCII alphanumerics and safe path punctuation.
+    /// @satisfies REQ-VL-016
+    static bool is_safe_make_path_char(char c) noexcept
+    {
+        return std::isalnum(static_cast<unsigned char>(c)) != 0
+            || std::string_view("_./+@~,-").find(c) != std::string_view::npos;
+    }
+
+    /// @brief Reject empty or metacharacter-bearing `Make` target and prerequisite tokens.
+    /// @param loc Source location for error diagnostics.
+    /// @param token Path or symbol emitted into `Makefile` rule syntax.
+    /// @param role Diagnostic label describing the token purpose.
+    /// @satisfies REQ-VL-016
+    static void validate_make_token(const ast::SourceLocation& loc, std::string_view token, std::string_view role)
+    {
+        if (token.empty()) {
+            throw std::runtime_error(loc.file + ":" + std::to_string(loc.line) + ":" + std::to_string(loc.column)
+                + ": empty " + std::string(role) + " path in Makefile emission");
+        }
+        for (const char c : token) {
+            if (!is_safe_make_path_char(c)) {
+                throw std::runtime_error(loc.file + ":" + std::to_string(loc.line) + ":" + std::to_string(loc.column)
+                    + ": unsupported character in " + std::string(role) + " '" + std::string(token) + "'");
+            }
+        }
+    }
+
+    /// @brief Return true when a normalised path stays strictly contained inside `build_dir`.
+    /// @param norm Normalised path string to verify.
+    /// @return `true` when relative and free of parent-directory escapes.
+    /// @satisfies REQ-VL-016
+    static bool is_contained_rel_path(std::string_view norm) noexcept
+    {
+        if (norm.empty() || norm == "." || norm == ".." || norm == "Makefile" || norm == "build") {
+            return false;
+        }
+        if (norm.starts_with("../") || norm.starts_with('/')) {
+            return false;
+        }
+        return !std::filesystem::path(norm).is_absolute();
+    }
+
+    /// @brief Validate all target names, artefacts, and rule paths before emission.
+    /// @param project `Project` model under generation.
+    /// @param targets Targets sorted in topological order.
+    /// @param paths Source and build directory path bundle.
+    /// @satisfies REQ-VL-016
+    static void validate_project_paths(
+        const model::Project& project, const std::vector<const model::Target*>& targets, const EmitPaths& paths)
+    {
+        for (const model::Target* target : targets) {
+            if (!model::ProjectModelBuilder::is_valid_target_name(target->name)) {
+                throw std::runtime_error(target->loc.file + ":" + std::to_string(target->loc.line) + ":"
+                    + std::to_string(target->loc.column) + ": invalid or reserved target name '" + target->name + "'");
+            }
+            const std::string art = artifact_name(*target);
+            if (!is_contained_rel_path(art) || art.find('/') != std::string::npos) {
+                throw std::runtime_error(target->loc.file + ":" + std::to_string(target->loc.line) + ":"
+                    + std::to_string(target->loc.column) + ": artefact escapes build directory: '" + art + "'");
+            }
+            validate_make_token(target->loc, art, "artefact");
+            for (const std::string& src : target->sources) {
+                validate_make_token(target->loc, rebase_path(src, paths.src_from_build), "source");
+                validate_make_token(target->loc, object_path_for(target->name, src), "object");
+            }
+            for (const std::string& inc : collect_target_includes(project, *target, paths.src_from_build)) {
+                validate_make_token(target->loc, inc, "include directory");
+            }
+            for (const std::string& hdr : target->header_deps) {
+                validate_make_token(target->loc, normalize_make_path(hdr, project, paths), "header dependency");
+            }
+        }
+        validate_custom_paths(project, paths);
+    }
+
+    /// @brief Validate custom target names, custom command outputs, and dependencies.
+    /// @param project `Project` model under generation.
+    /// @param paths Source and build directory path bundle.
+    /// @satisfies REQ-VL-016
+    static void validate_custom_paths(const model::Project& project, const EmitPaths& paths)
+    {
+        for (const model::CustomTarget& ct : project.custom_targets) {
+            if (!model::ProjectModelBuilder::is_valid_target_name(ct.name)) {
+                throw std::runtime_error(ct.loc.file + ":" + std::to_string(ct.loc.line) + ":"
+                    + std::to_string(ct.loc.column) + ": invalid or reserved custom target name '" + ct.name + "'");
+            }
+            validate_make_token(ct.loc, ct.name, "custom target");
+            for (const std::string& dep : ct.depends) {
+                validate_make_token(ct.loc, normalize_make_path(dep, project, paths), "custom target dependency");
+            }
+        }
+        for (const model::CustomCommand& cc : project.custom_commands) {
+            for (const std::string& raw_out : cc.outputs) {
+                const std::string norm = normalize_make_path(raw_out, project, paths);
+                if (!is_contained_rel_path(norm)) {
+                    throw std::runtime_error(cc.loc.file + ":" + std::to_string(cc.loc.line) + ":"
+                        + std::to_string(cc.loc.column) + ": custom output escapes build directory: '" + norm + "'");
+                }
+                validate_make_token(cc.loc, norm, "custom output");
+            }
+            for (const std::string& dep : cc.depends) {
+                validate_make_token(cc.loc, normalize_make_path(dep, project, paths), "custom command dependency");
+            }
+        }
+    }
+
+    /// @brief Encode a target name bijectively into a valid `Make` macro prefix.
     /// @param name Target identifier.
-    /// @return Macro-safe prefix string.
+    /// @return Collision-free macro-safe prefix string.
     /// @satisfies REQ-VL-013
     static std::string macro_prefix(std::string_view name)
     {
+        static constexpr char kHex[] = "0123456789abcdef";
         std::string out;
-        out.reserve(name.size());
+        out.reserve(name.size() * 2);
         for (const char c : name) {
-            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+            const unsigned char uc = static_cast<unsigned char>(c);
+            if (std::isalnum(uc) != 0) {
                 out.push_back(c);
+            } else if (c == '_') {
+                out.append("__");
+            } else if (c == '-') {
+                out.append("_d");
+            } else if (c == '+') {
+                out.append("_p");
+            } else if (c == '.') {
+                out.append("_t");
             } else {
-                out.push_back('_');
+                out.append("_x");
+                out.push_back(kHex[(uc >> 4) & 0x0f]);
+                out.push_back(kHex[uc & 0x0f]);
             }
         }
         return out;
@@ -497,7 +619,7 @@ private:
 
             out << prefix << "_INCLUDES :::=";
             for (const std::string& inc : collect_target_includes(project, *target, src_from_build)) {
-                out << " -I" << inc;
+                out << " " << shell_quote("-I" + inc);
             }
             out << "\n";
 
@@ -573,7 +695,7 @@ private:
         }
         out << " -o $@ $(" << prefix << "_OBJECTS)";
         for (const std::string& li : link_inputs) {
-            out << " " << li;
+            out << " " << shell_quote(li);
         }
         out << "\n\n";
     }
@@ -627,7 +749,7 @@ private:
                 out << " " << shell_quote(opt);
             }
         }
-        out << " $(" << prefix << "_INCLUDES) -c " << rebased_src << " -o $@\n\n";
+        out << " $(" << prefix << "_INCLUDES) -c " << shell_quote(rebased_src) << " -o $@\n\n";
     }
 
     /// @brief Emit explicit `POSIX.1-2024` object compile rules using `$(@D)`.
@@ -646,6 +768,76 @@ private:
         }
     }
 
+    /// @brief Emit recipe lines for one custom command rule.
+    /// @param out Output stream.
+    /// @param cc Custom command model record.
+    /// @satisfies REQ-VL-022
+    static void emit_custom_command_body(std::ostringstream& out, const model::CustomCommand& cc)
+    {
+        if (!cc.comment.empty()) {
+            out << "\t@printf '%s\\n' " << shell_quote(cc.comment) << "\n";
+        }
+        for (const std::vector<std::string>& cmd : cc.commands) {
+            out << "\t" << format_command(cmd, cc.working_directory) << "\n";
+        }
+    }
+
+    /// @brief Emit a single-output custom command rule.
+    /// @param out Output stream.
+    /// @param cc Custom command model record.
+    /// @param project `Project` model.
+    /// @param paths Source and build directory path bundle.
+    /// @satisfies REQ-VL-022
+    static void emit_single_custom_command(
+        std::ostringstream& out, const model::CustomCommand& cc, const model::Project& project, const EmitPaths& paths)
+    {
+        out << normalize_make_path(cc.outputs[0], project, paths) << ":";
+        for (const std::string& dep : cc.depends) {
+            out << " " << normalize_make_path(dep, project, paths);
+        }
+        out << "\n\t@mkdir -p $(@D)\n";
+        emit_custom_command_body(out, cc);
+        out << "\n";
+    }
+
+    /// @brief Emit a stamp-guarded rule so multi-output custom commands run once.
+    /// @param out Output stream.
+    /// @param cc Custom command model record.
+    /// @param index Zero-based command index naming the stamp file.
+    /// @param project `Project` model.
+    /// @param paths Source and build directory path bundle.
+    /// @satisfies REQ-VL-022
+    static void emit_stamped_custom_command(std::ostringstream& out, const model::CustomCommand& cc, std::size_t index,
+        const model::Project& project, const EmitPaths& paths)
+    {
+        const std::string stamp = "build/.stamps/cc_" + std::to_string(index) + ".stamp";
+        std::vector<std::string> norm_outputs;
+        std::vector<std::string> parent_dirs;
+        std::unordered_set<std::string> seen_dirs;
+        for (const std::string& raw_out : cc.outputs) {
+            const std::string norm = normalize_make_path(raw_out, project, paths);
+            norm_outputs.push_back(norm);
+            const std::string dir = std::filesystem::path(norm).parent_path().generic_string();
+            if (!dir.empty() && dir != "." && seen_dirs.insert(dir).second) {
+                parent_dirs.push_back(dir);
+            }
+        }
+        out << stamp << ":";
+        for (const std::string& dep : cc.depends) {
+            out << " " << normalize_make_path(dep, project, paths);
+        }
+        out << "\n\t@mkdir -p $(@D)";
+        for (const std::string& dir : parent_dirs) {
+            out << " " << shell_quote(dir);
+        }
+        out << "\n\t@: > $@.tmp\n";
+        emit_custom_command_body(out, cc);
+        out << "\t@mv -f $@.tmp $@\n\n";
+        for (const std::string& norm_out : norm_outputs) {
+            out << norm_out << ": " << stamp << "\n\t@test -e $@\n\n";
+        }
+    }
+
     /// @brief Emit custom command rules with quoted `POSIX` recipes.
     /// @param out Output stream.
     /// @param project `Project` model.
@@ -653,25 +845,13 @@ private:
     /// @satisfies REQ-VL-022
     static void emit_custom_commands(std::ostringstream& out, const model::Project& project, const EmitPaths& paths)
     {
-        for (const model::CustomCommand& cc : project.custom_commands) {
-            for (std::size_t i = 0; i < cc.outputs.size(); ++i) {
-                if (i > 0) {
-                    out << " ";
-                }
-                out << normalize_make_path(cc.outputs[i], project, paths);
+        for (std::size_t i = 0; i < project.custom_commands.size(); ++i) {
+            const model::CustomCommand& cc = project.custom_commands[i];
+            if (cc.outputs.size() == 1) {
+                emit_single_custom_command(out, cc, project, paths);
+            } else {
+                emit_stamped_custom_command(out, cc, i, project, paths);
             }
-            out << ":";
-            for (const std::string& dep : cc.depends) {
-                out << " " << normalize_make_path(dep, project, paths);
-            }
-            out << "\n\t@mkdir -p $(@D)\n";
-            if (!cc.comment.empty()) {
-                out << "\t@printf '%s\\n' " << shell_quote(cc.comment) << "\n";
-            }
-            for (const std::vector<std::string>& cmd : cc.commands) {
-                out << "\t" << format_command(cmd, cc.working_directory) << "\n";
-            }
-            out << "\n";
         }
     }
 
@@ -735,14 +915,13 @@ private:
         out << "clean:\n";
         out << "\trm -rf build";
         for (const model::Target* target : targets) {
-            out << " " << artifact_name(*target);
+            out << " " << shell_quote(artifact_name(*target));
         }
         for (const model::CustomCommand& cc : project.custom_commands) {
             for (const std::string& raw_out : cc.outputs) {
                 const std::string norm = normalize_make_path(raw_out, project, paths);
-                const std::filesystem::path np(norm);
-                if (!np.is_absolute() && !norm.starts_with("..")) {
-                    out << " " << norm;
+                if (is_contained_rel_path(norm)) {
+                    out << " " << shell_quote(norm);
                 }
             }
         }

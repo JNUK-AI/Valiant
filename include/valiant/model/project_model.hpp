@@ -339,9 +339,10 @@ public:
 
     /// @brief Interpret a parsed `File` `AST` into a validated `Project` model.
     /// @param file Parsed Phase 1 `File` `AST` node.
+    /// @param defines Initial command-line `-D` variable definitions.
     /// @return Validated `Project` model.
     /// @satisfies REQ-VL-012
-    Project build(const ast::File& file) const
+    Project build(const ast::File& file, const std::vector<std::pair<std::string, std::string>>& defines = {}) const
     {
         Project project;
         project.loc = file.loc;
@@ -362,6 +363,10 @@ public:
         state.set("CMAKE_COMMAND", cmake_command_);
         state.set("CMAKE_SYSTEM_PROCESSOR", HostDiscovery::system_processor());
         state.set("CMAKE_DL_LIBS", "dl");
+        for (const std::pair<std::string, std::string>& kv : defines) {
+            state.set_global(kv.first, kv.second);
+            sync_standard_variable(kv.first, kv.second, project);
+        }
 
         std::unordered_map<std::string, FunctionDef> functions;
         std::unordered_set<std::string> custom_outputs;
@@ -408,6 +413,38 @@ public:
         std::unordered_set<std::string> dynamic_generated = generated_sources_;
         EvalContext ctx { state, functions, project, custom_outputs, test_names, dynamic_generated, list_dir, 0, 0, 0 };
         execute_commands(file.commands, 0, file.commands.size(), ctx);
+    }
+
+    /// @brief Return true when `name` matches a reserved `Makefile` lifecycle target.
+    /// @param name Candidate target name.
+    /// @return `true` for reserved lifecycle names.
+    /// @satisfies REQ-VL-008
+    static bool is_reserved_target_name(std::string_view name) noexcept
+    {
+        return name == "all" || name == "clean" || name == "test" || name == "install" || name == "uninstall"
+            || name == "build" || name == "help";
+    }
+
+    /// @brief Return true when `name` is syntactically safe and not reserved.
+    /// @param name Candidate target name.
+    /// @return `true` for valid target names.
+    /// @satisfies REQ-VL-008
+    static bool is_valid_target_name(std::string_view name) noexcept
+    {
+        if (name.empty() || is_reserved_target_name(name)) {
+            return false;
+        }
+        const unsigned char first = static_cast<unsigned char>(name.front());
+        if (std::isalnum(first) == 0 && name.front() != '_') {
+            return false;
+        }
+        for (const char c : name) {
+            const unsigned char uc = static_cast<unsigned char>(c);
+            if (std::isalnum(uc) == 0 && std::string_view("_.-+").find(c) == std::string_view::npos) {
+                return false;
+            }
+        }
+        return true;
     }
 
 private:
@@ -1038,6 +1075,17 @@ private:
         }
     }
 
+    /// @brief Reject invalid or reserved target names with source location diagnostics.
+    /// @param loc Source location of the target declaration.
+    /// @param name Candidate target name.
+    /// @satisfies REQ-VL-008
+    static void validate_target_name(const ast::SourceLocation& loc, std::string_view name)
+    {
+        if (!is_valid_target_name(name)) {
+            throw_error(loc, "invalid or reserved target name '" + std::string(name) + "'");
+        }
+    }
+
     /// @brief Register an executable `Target` from `add_executable`.
     /// @param loc Command source location.
     /// @param args Expanded command arguments.
@@ -1052,6 +1100,7 @@ private:
             throw_error(loc, "add_executable requires a target name and at least one source");
         }
         const std::string& name = args[0].text;
+        validate_target_name(args[0].loc, name);
         if (project.has_any_target(name)) {
             throw_error(loc, "duplicate target name '" + name + "'");
         }
@@ -1096,6 +1145,7 @@ private:
             throw_error(loc, "add_library requires a target name and at least one source");
         }
         const std::string& name = args[0].text;
+        validate_target_name(args[0].loc, name);
         if (project.has_any_target(name)) {
             throw_error(loc, "duplicate target name '" + name + "'");
         }
@@ -1322,6 +1372,22 @@ private:
         }
     }
 
+    /// @brief Copy language standard variable values into `Project` metadata.
+    /// @param name Variable identifier.
+    /// @param value Variable string value.
+    /// @param project Target `Project` model.
+    /// @satisfies REQ-VL-012
+    static void sync_standard_variable(const std::string& name, const std::string& value, Project& project)
+    {
+        if (name == "CMAKE_CXX_STANDARD") {
+            project.cxx_standard = value;
+        } else if (name == "CMAKE_CXX_EXTENSIONS") {
+            project.cxx_extensions = ScriptState::is_truthy(value);
+        } else if (name == "CMAKE_C_STANDARD") {
+            project.c_standard = value;
+        }
+    }
+
     /// @brief Interpret `set` and synchronise language standard metadata.
     /// @param loc Command source location.
     /// @param args Expanded command arguments.
@@ -1352,14 +1418,7 @@ private:
         }
         const std::string joined = ScriptState::join_list(vals);
         state.set(name, joined, parent_scope);
-
-        if (name == "CMAKE_CXX_STANDARD") {
-            project.cxx_standard = joined;
-        } else if (name == "CMAKE_CXX_EXTENSIONS") {
-            project.cxx_extensions = ScriptState::is_truthy(joined);
-        } else if (name == "CMAKE_C_STANDARD") {
-            project.c_standard = joined;
-        }
+        sync_standard_variable(name, joined, project);
     }
 
     /// @brief Interpret `list(APPEND|REMOVE_ITEM ...)` operations.
@@ -1639,6 +1698,7 @@ private:
         CustomTarget ct;
         ct.name = args[0].text;
         ct.loc = loc;
+        validate_target_name(args[0].loc, ct.name);
         if (project.has_any_target(ct.name)) {
             throw_error(loc, "duplicate target name '" + ct.name + "'");
         }

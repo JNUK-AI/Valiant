@@ -4,11 +4,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <regex>
 #include <stdexcept>
@@ -541,38 +543,32 @@ private:
             }
         }
 
-        /// @brief Parse an integer literal or parenthesised subexpression.
-        /// @return Evaluated primary value.
+        /// @brief Parse a parenthesised subexpression.
+        /// @return Evaluated grouped value.
         /// @satisfies REQ-VL-025
         std::int64_t parse_primary()
         {
+            ++pos_;
+            const std::int64_t val = parse_add();
             skip_ws();
-            if (pos_ >= expr_.size()) {
-                throw_error(loc_, "unexpected end of math expression");
+            if (pos_ >= expr_.size() || expr_[pos_] != ')') {
+                throw_error(loc_, "unterminated '(' in math expression");
             }
-            if (expr_[pos_] == '(') {
-                ++pos_;
-                const std::int64_t val = parse_add();
-                skip_ws();
-                if (pos_ >= expr_.size() || expr_[pos_] != ')') {
-                    throw_error(loc_, "unterminated '(' in math expression");
-                }
-                ++pos_;
-                return val;
-            }
-            return parse_number();
+            ++pos_;
+            return val;
         }
 
-        /// @brief Parse a decimal or hexadecimal integer literal.
-        /// @return Parsed 64-bit integer value.
+        /// @brief Parse an unsigned decimal or hexadecimal literal magnitude.
+        /// @return Parsed 64-bit unsigned magnitude value.
         /// @satisfies REQ-VL-025
-        std::int64_t parse_number()
+        std::uint64_t parse_magnitude()
         {
-            const std::size_t start = pos_;
+            std::size_t digits_start = pos_;
             int base = 10;
             if (pos_ + 1 < expr_.size() && expr_[pos_] == '0' && (expr_[pos_ + 1] == 'x' || expr_[pos_ + 1] == 'X')) {
                 base = 16;
                 pos_ += 2;
+                digits_start = pos_;
                 while (pos_ < expr_.size() && std::isxdigit(static_cast<unsigned char>(expr_[pos_])) != 0) {
                     ++pos_;
                 }
@@ -581,27 +577,144 @@ private:
                     ++pos_;
                 }
             }
-            if (pos_ == start || (base == 16 && pos_ == start + 2)) {
+            if (pos_ == digits_start) {
                 throw_error(loc_, "invalid token in math expression '" + std::string(expr_) + "'");
             }
-            return std::stoll(std::string(expr_.substr(start, pos_ - start)), nullptr, base);
+            std::uint64_t mag = 0;
+            const char* begin = expr_.data() + digits_start;
+            const char* end = expr_.data() + pos_;
+            const std::from_chars_result parsed = std::from_chars(begin, end, mag, base);
+            if (parsed.ec == std::errc::result_out_of_range || parsed.ptr != end) {
+                throw_error(loc_, "integer literal overflow in math expression");
+            }
+            return mag;
         }
 
-        /// @brief Parse unary plus or minus operators.
+        /// @brief Apply an optional unary minus to a literal magnitude with range checks.
+        /// @param mag Unsigned literal magnitude.
+        /// @param negated True when an odd count of unary minus signs precedes the literal.
+        /// @param loc Source location for diagnostics.
+        /// @return Checked signed 64-bit integer value.
+        /// @satisfies REQ-VL-025
+        static std::int64_t apply_sign(std::uint64_t mag, bool negated, const ast::SourceLocation& loc)
+        {
+            constexpr std::uint64_t kMaxPos = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+            constexpr std::uint64_t kAbsMin = kMaxPos + 1ULL;
+            if (negated) {
+                if (mag > kAbsMin) {
+                    throw_error(loc, "integer literal overflow in math expression");
+                }
+                if (mag == kAbsMin) {
+                    return std::numeric_limits<std::int64_t>::min();
+                }
+                return -static_cast<std::int64_t>(mag);
+            }
+            if (mag > kMaxPos) {
+                throw_error(loc, "integer literal overflow in math expression");
+            }
+            return static_cast<std::int64_t>(mag);
+        }
+
+        /// @brief Parse unary plus or minus operators with checked 64-bit bounds.
         /// @return Evaluated unary expression value.
         /// @satisfies REQ-VL-025
         std::int64_t parse_unary()
         {
-            skip_ws();
-            if (pos_ < expr_.size() && expr_[pos_] == '+') {
+            bool negated = false;
+            while (true) {
+                skip_ws();
+                if (pos_ >= expr_.size() || (expr_[pos_] != '+' && expr_[pos_] != '-')) {
+                    break;
+                }
+                if (expr_[pos_] == '-') {
+                    negated = !negated;
+                }
                 ++pos_;
-                return parse_unary();
             }
-            if (pos_ < expr_.size() && expr_[pos_] == '-') {
-                ++pos_;
-                return -parse_unary();
+            if (pos_ >= expr_.size()) {
+                throw_error(loc_, "unexpected end of math expression");
             }
-            return parse_primary();
+            if (expr_[pos_] == '(') {
+                const std::int64_t val = parse_primary();
+                if (!negated) {
+                    return val;
+                }
+                if (val == std::numeric_limits<std::int64_t>::min()) {
+                    throw_error(loc_, "integer overflow in math negation");
+                }
+                return -val;
+            }
+            return apply_sign(parse_magnitude(), negated, loc_);
+        }
+
+        /// @brief Multiply two signed 64-bit integers with overflow checks.
+        /// @param lhs Left operand.
+        /// @param rhs Right operand.
+        /// @param loc Source location for diagnostics.
+        /// @return Checked product value.
+        /// @satisfies REQ-VL-025
+        static std::int64_t checked_mul(std::int64_t lhs, std::int64_t rhs, const ast::SourceLocation& loc)
+        {
+            constexpr std::uint64_t kMaxPos = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+            constexpr std::uint64_t kAbsMin = kMaxPos + 1ULL;
+            if (lhs == 0 || rhs == 0) {
+                return 0;
+            }
+            const bool neg = (lhs < 0) != (rhs < 0);
+            const std::uint64_t ulhs
+                = lhs < 0 ? (0ULL - static_cast<std::uint64_t>(lhs)) : static_cast<std::uint64_t>(lhs);
+            const std::uint64_t urhs
+                = rhs < 0 ? (0ULL - static_cast<std::uint64_t>(rhs)) : static_cast<std::uint64_t>(rhs);
+            const std::uint64_t limit = neg ? kAbsMin : kMaxPos;
+            if (ulhs > limit / urhs) {
+                throw_error(loc, "integer overflow in math multiplication");
+            }
+            return apply_sign(ulhs * urhs, neg, loc);
+        }
+
+        /// @brief Evaluate `*`, `/`, or `%` with zero-divisor and overflow checks.
+        /// @param lhs Left operand.
+        /// @param op Multiplicative operator character.
+        /// @param rhs Right operand.
+        /// @param loc Source location for diagnostics.
+        /// @return Checked operation result.
+        /// @satisfies REQ-VL-025
+        static std::int64_t checked_mul_div_mod(
+            std::int64_t lhs, char op, std::int64_t rhs, const ast::SourceLocation& loc)
+        {
+            if (op == '*') {
+                return checked_mul(lhs, rhs, loc);
+            }
+            if (rhs == 0) {
+                throw_error(loc, "division by zero in math expression");
+            }
+            if (lhs == std::numeric_limits<std::int64_t>::min() && rhs == -1) {
+                throw_error(loc, "integer overflow in math division");
+            }
+            return (op == '/') ? (lhs / rhs) : (lhs % rhs);
+        }
+
+        /// @brief Evaluate `+` or `-` with signed 64-bit overflow checks.
+        /// @param lhs Left operand.
+        /// @param op Additive operator character.
+        /// @param rhs Right operand.
+        /// @param loc Source location for diagnostics.
+        /// @return Checked sum or difference.
+        /// @satisfies REQ-VL-025
+        static std::int64_t checked_add_sub(std::int64_t lhs, char op, std::int64_t rhs, const ast::SourceLocation& loc)
+        {
+            constexpr std::int64_t kMin = std::numeric_limits<std::int64_t>::min();
+            constexpr std::int64_t kMax = std::numeric_limits<std::int64_t>::max();
+            if (op == '+') {
+                if ((rhs > 0 && lhs > kMax - rhs) || (rhs < 0 && lhs < kMin - rhs)) {
+                    throw_error(loc, "integer overflow in math addition");
+                }
+                return lhs + rhs;
+            }
+            if ((rhs < 0 && lhs > kMax + rhs) || (rhs > 0 && lhs < kMin + rhs)) {
+                throw_error(loc, "integer overflow in math subtraction");
+            }
+            return lhs - rhs;
         }
 
         /// @brief Parse multiplicative `*`, `/`, and `%` operations.
@@ -617,10 +730,7 @@ private:
                 }
                 const char op = expr_[pos_++];
                 const std::int64_t rhs = parse_unary();
-                if ((op == '/' || op == '%') && rhs == 0) {
-                    throw_error(loc_, "division by zero in math expression");
-                }
-                lhs = (op == '*') ? (lhs * rhs) : ((op == '/') ? (lhs / rhs) : (lhs % rhs));
+                lhs = checked_mul_div_mod(lhs, op, rhs, loc_);
             }
             return lhs;
         }
@@ -638,7 +748,7 @@ private:
                 }
                 const char op = expr_[pos_++];
                 const std::int64_t rhs = parse_mul();
-                lhs = (op == '+') ? (lhs + rhs) : (lhs - rhs);
+                lhs = checked_add_sub(lhs, op, rhs, loc_);
             }
             return lhs;
         }

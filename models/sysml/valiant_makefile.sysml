@@ -89,10 +89,12 @@ package ValiantMakefileModel {
     }
 
     constraint def RelativePathResolutionConstraint {
-        doc /* VC-16: Object paths stay under build/<target>/ and sources resolve from buildDir. */
+        doc /* VC-16: Contained artefacts and distinct object paths stay under buildDir. */
         in attribute sourceIsRelative : ScalarValues::Boolean;
         in attribute objectUnderBuildDir : ScalarValues::Boolean;
-        sourceIsRelative implies objectUnderBuildDir
+        in attribute artefactContainedInBuild : ScalarValues::Boolean;
+        in attribute distinctSourcesMapDistinctObjects : ScalarValues::Boolean;
+        (sourceIsRelative implies objectUnderBuildDir) and artefactContainedInBuild and distinctSourcesMapDistinctObjects
     }
 
     constraint def CompileRuleCoverageConstraint {
@@ -103,11 +105,12 @@ package ValiantMakefileModel {
     }
 
     constraint def CustomRuleEmissionConstraint {
-        doc /* VC-22: Every custom command output and custom target emits a quoted POSIX.1-2024 rule. */
+        doc /* VC-22: Custom rules emit quoted POSIX.1-2024 recipes and run multi-output commands once. */
         in attribute customRuleCount : ScalarValues::Natural;
         in attribute emittedRuleCount : ScalarValues::Natural;
         in attribute argsQuotedSafely : ScalarValues::Boolean;
-        (customRuleCount == emittedRuleCount) and argsQuotedSafely
+        in attribute multiOutputsExecuteOnce : ScalarValues::Boolean;
+        (customRuleCount == emittedRuleCount) and argsQuotedSafely and multiOutputsExecuteOnce
     }
 
     constraint def TestTargetEmissionConstraint {

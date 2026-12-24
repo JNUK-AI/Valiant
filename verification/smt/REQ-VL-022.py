@@ -1,16 +1,59 @@
-"""REQ-VL-022: Every custom command output and custom target emits a quoted POSIX.1-2024 rule."""
+"""REQ-VL-022: Custom rules emit quoted POSIX.1-2024 recipes and run multi-output commands once."""
 
 import z3
 
 custom_rule_count = z3.Int("custom_rule_count")
 emitted_rule_count = z3.Int("emitted_rule_count")
-args_quoted_safely = z3.Bool("args_quoted_safely")
+raw_len = z3.Int("raw_len")
+raw_dollars = z3.Int("raw_dollars")
+raw_squotes = z3.Int("raw_squotes")
+raw_unsafe_other = z3.Int("raw_unsafe_other")
+fast_path = z3.Bool("fast_path")
+emitted_dollars = z3.Int("emitted_dollars")
+wrapped_single_quotes = z3.Bool("wrapped_single_quotes")
+escaped_squotes = z3.Int("escaped_squotes")
+unquoted_metachars = z3.Int("unquoted_metachars")
+bare_make_dollars = z3.Int("bare_make_dollars")
+output_count = z3.Int("output_count")
+uses_stamp = z3.Bool("uses_stamp")
+recipe_runs = z3.Int("recipe_runs")
 
 domain = z3.And(
     custom_rule_count >= 0,
     emitted_rule_count == custom_rule_count,
-    args_quoted_safely,
+    raw_len >= 0,
+    raw_dollars >= 0,
+    raw_squotes >= 0,
+    raw_unsafe_other >= 0,
+    raw_dollars + raw_squotes + raw_unsafe_other <= raw_len,
+    fast_path == z3.And(raw_len > 0, raw_dollars == 0, raw_squotes == 0, raw_unsafe_other == 0),
+    emitted_dollars == 2 * raw_dollars,
+    wrapped_single_quotes == z3.Not(fast_path),
+    escaped_squotes == z3.If(fast_path, 0, raw_squotes),
+    unquoted_metachars == z3.If(fast_path, raw_dollars + raw_squotes + raw_unsafe_other, raw_squotes - escaped_squotes),
+    bare_make_dollars == emitted_dollars - 2 * raw_dollars,
+    output_count >= 1,
+    uses_stamp == (output_count > 1),
+    recipe_runs == z3.If(uses_stamp, 1, output_count),
 )
-claim = z3.And(custom_rule_count == emitted_rule_count, args_quoted_safely)
-witness = z3.And(custom_rule_count == 3, emitted_rule_count == 3, args_quoted_safely)
-mutant = z3.Or(custom_rule_count != emitted_rule_count, z3.Not(args_quoted_safely))
+claim = z3.And(
+    custom_rule_count == emitted_rule_count,
+    unquoted_metachars == 0,
+    bare_make_dollars == 0,
+    z3.Or(fast_path, wrapped_single_quotes),
+    recipe_runs == 1,
+)
+witness = z3.And(
+    custom_rule_count == 2,
+    raw_len == 12,
+    raw_dollars == 1,
+    raw_squotes == 1,
+    raw_unsafe_other == 2,
+    output_count == 3,
+)
+mutant = z3.Or(
+    custom_rule_count != emitted_rule_count,
+    unquoted_metachars > 0,
+    bare_make_dollars > 0,
+    recipe_runs > 1,
+)

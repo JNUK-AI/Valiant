@@ -19,7 +19,7 @@ namespace {
 /// @param os Target output stream.
 void print_usage(std::ostream& os)
 {
-    os << "Usage: valiant -S <source_dir> -B <build_dir>\n"
+    os << "Usage: valiant [-D<VAR>=<VAL>...] -S <source_dir> -B <build_dir>\n"
        << "       valiant [-D<VAR>=<VAL>...] -P <script>\n"
        << "       valiant -E <command> [args...]\n";
 }
@@ -259,7 +259,7 @@ void execute_cli_pipeline(const CliOptions& opts, const std::string& self_cmd)
     const valiant::ast::File ast_file = parser.parse();
 
     valiant::model::ProjectModelBuilder builder(opts.source_dir, {}, opts.build_dir, self_cmd);
-    const valiant::model::Project project = builder.build(ast_file);
+    const valiant::model::Project project = builder.build(ast_file, opts.defines);
 
     valiant::codegen::MakefileGenerator generator;
     std::filesystem::create_directories(opts.build_dir);

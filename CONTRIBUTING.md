@@ -19,7 +19,7 @@ Define four Boolean expressions in each module: `domain`, `claim`, `witness`, an
 - `domain AND claim AND witness` returns `sat`.
 - `domain AND claim AND NOT mutant` returns `sat`.
 
-Keep `verification/tla/ValiantPipeline.tla` and its `.cfg` file green under `TLC`. Set `VANGUARD_TOOLS_DIR` or link `.cache/verify-tools` to a provisioned tool cache.
+Keep `verification/tla/ValiantPipeline.tla` and its `.cfg` file green under `TLC`. Set `VANGUARD_TOOLS_DIR` or link `.cache/verify-tools` to a provisioned tool cache. Run `python3 tools/vanguard/scripts/provision_tools.py --tools-dir .cache/verify-tools` to populate that cache.
 
 ## Documentation Conventions
 

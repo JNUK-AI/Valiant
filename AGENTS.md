@@ -56,6 +56,9 @@ Run these checks before completing any change:
 # Initialize the Vanguard submodule (https://github.com/JNUK-AI/Vanguard.git)
 git submodule update --init --recursive
 
+# Provision pinned verification tools (syster, Z3, and TLC) into .cache/verify-tools
+python3 tools/vanguard/scripts/provision_tools.py --tools-dir .cache/verify-tools
+
 # Validate SysML v2 models with syster (staged with VanguardNormative)
 syster -v --no-stdlib /tmp/valiant-sysml-stage
 

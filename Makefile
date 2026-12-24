@@ -37,7 +37,7 @@ $(BUILD_DIR)/Doxyfile: docs/Doxyfile.in
 	@mkdir -p $(@D)
 	sed \
 		-e 's|@PROJECT_NAME@|Valiant|g' \
-		-e 's|@PROJECT_BRIEF@|Model-driven, formally verified C++23 build system for POSIX.1-2024|g' \
+		-e 's|@PROJECT_BRIEF@|Model-driven, formally modelled C++23 build system for POSIX.1-2024|g' \
 		-e "s|@CMAKE_SOURCE_DIR@|$$PWD|g" \
 		-e "s|@CMAKE_BINARY_DIR@|$$PWD/$(BUILD_DIR)|g" \
 		docs/Doxyfile.in > $@

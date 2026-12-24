@@ -760,4 +760,153 @@ TEST(Phase2Model, RejectsInvalidSubdirectoryOptionAndSourcePropInputs)
     }
 }
 
+TEST(Phase2Model, RejectsUnsafeAndReservedTargetNames)
+{
+    TempProjectDir dir("unsafe_names");
+    dir.touch("src/main.cpp");
+    valiant::model::ProjectModelBuilder builder(dir.path());
+
+    for (const std::string bad_name : {
+             "../outside",
+             "/tmp/abs",
+             "sub/app",
+             "-bad",
+             ".hidden",
+             "..",
+             "all",
+             "clean",
+             "test",
+             "build",
+             "install",
+             "uninstall",
+             "help",
+             "a b",
+             "a$b",
+             "a:b",
+             "a#b",
+         }) {
+        const std::string exe_cmake = "add_executable(\"" + bad_name + "\" src/main.cpp)\n";
+        EXPECT_THROW(builder.build(valiant::parser::Parser(exe_cmake, "CMakeLists.txt").parse()), std::runtime_error)
+            << bad_name;
+
+        const std::string lib_cmake = "add_library(\"" + bad_name + "\" STATIC src/main.cpp)\n";
+        EXPECT_THROW(builder.build(valiant::parser::Parser(lib_cmake, "CMakeLists.txt").parse()), std::runtime_error)
+            << bad_name;
+
+        const std::string ct_cmake = "add_custom_target(\"" + bad_name + "\" COMMAND echo hi)\n";
+        EXPECT_THROW(builder.build(valiant::parser::Parser(ct_cmake, "CMakeLists.txt").parse()), std::runtime_error)
+            << bad_name;
+    }
+}
+
+TEST(Phase2Model, DrainsLargeStdoutAndStderrConcurrentlyWithoutDeadlock)
+{
+    TempProjectDir dir("pipe_deadlock");
+    dir.touch("src/main.cpp");
+
+    const std::string cmake
+        = "cmake_minimum_required(VERSION 3.25)\n"
+          "project(PipeTest LANGUAGES CXX)\n"
+          "execute_process(\n"
+          "    COMMAND /usr/bin/python3 -c \"import sys; "
+          "sys.stderr.write('E' * 262144); sys.stderr.flush(); "
+          "sys.stdout.write('O' * 262144); sys.stdout.flush()\"\n"
+          "    OUTPUT_VARIABLE PROC_OUT\n"
+          "    ERROR_VARIABLE PROC_ERR\n"
+          "    RESULT_VARIABLE PROC_RC\n"
+          ")\n"
+          "string(LENGTH \"${PROC_OUT}\" OUT_LEN)\n"
+          "string(LENGTH \"${PROC_ERR}\" ERR_LEN)\n"
+          "if(NOT PROC_RC EQUAL 0 OR NOT OUT_LEN EQUAL 262144 OR NOT ERR_LEN EQUAL 262144)\n"
+          "    message(FATAL_ERROR \"unexpected pipe result: rc=${PROC_RC} out=${OUT_LEN} err=${ERR_LEN}\")\n"
+          "endif()\n"
+          "execute_process(\n"
+          "    COMMAND /usr/bin/python3 -c \"import sys; "
+          "[((sys.stdout.write('O' * 4096), sys.stdout.flush()), "
+          "(sys.stderr.write('E' * 4096), sys.stderr.flush())) for _ in range(64)]\"\n"
+          "    OUTPUT_VARIABLE INT_OUT\n"
+          "    ERROR_VARIABLE INT_ERR\n"
+          "    RESULT_VARIABLE INT_RC\n"
+          ")\n"
+          "string(LENGTH \"${INT_OUT}\" INT_OUT_LEN)\n"
+          "string(LENGTH \"${INT_ERR}\" INT_ERR_LEN)\n"
+          "if(NOT INT_RC EQUAL 0 OR NOT INT_OUT_LEN EQUAL 262144 OR NOT INT_ERR_LEN EQUAL 262144)\n"
+          "    message(FATAL_ERROR \"unexpected interleaved pipe result\")\n"
+          "endif()\n"
+          "add_executable(app src/main.cpp)\n";
+
+    valiant::model::ProjectModelBuilder builder(dir.path());
+    EXPECT_NO_THROW(builder.build(valiant::parser::Parser(cmake, "CMakeLists.txt").parse()));
+}
+
+TEST(Phase2Model, AppliesConfigureModeDefinitionsToOptionsAndStandards)
+{
+    TempProjectDir dir("cfg_defines");
+    dir.touch("src/base.cpp");
+    dir.touch("src/extra.cpp");
+
+    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
+                              "project(CfgDefines LANGUAGES CXX)\n"
+                              "option(ENABLE_EXTRA \"Enable extra target\" OFF)\n"
+                              "add_executable(base src/base.cpp)\n"
+                              "if(ENABLE_EXTRA AND CUSTOM_MSG STREQUAL \"hello\")\n"
+                              "    add_executable(extra src/extra.cpp)\n"
+                              "endif()\n";
+
+    valiant::model::ProjectModelBuilder builder(dir.path());
+    const valiant::model::Project project = builder.build(valiant::parser::Parser(cmake, "CMakeLists.txt").parse(),
+        { { "ENABLE_EXTRA", "ON" }, { "CMAKE_CXX_STANDARD", "20" }, { "CUSTOM_MSG", "hello" } });
+
+    EXPECT_EQ(project.cxx_standard, "20");
+    EXPECT_NE(project.find_target("base"), nullptr);
+    EXPECT_NE(project.find_target("extra"), nullptr);
+}
+
+TEST(Phase2Model, RejectsSignedArithmeticOverflowAndEvaluatesInt64Boundaries)
+{
+    TempProjectDir dir("math_bounds");
+    valiant::model::ProjectModelBuilder builder(dir.path());
+
+    const std::string valid_cmake = "math(EXPR MIN_VAL \"-9223372036854775808\")\n"
+                                    "math(EXPR MAX_VAL \"9223372036854775807\")\n"
+                                    "math(EXPR HEX_MIN \"-0x8000000000000000\")\n"
+                                    "math(EXPR SUB_MIN \"-9223372036854775807 - 1\")\n"
+                                    "math(EXPR DIV_ONE \"(-9223372036854775808) / 1\")\n"
+                                    "math(EXPR MUL_ONE \"(-9223372036854775808) * 1\")\n"
+                                    "if(NOT MIN_VAL STREQUAL \"-9223372036854775808\" "
+                                    "OR NOT MAX_VAL STREQUAL \"9223372036854775807\" "
+                                    "OR NOT HEX_MIN STREQUAL \"-9223372036854775808\" "
+                                    "OR NOT SUB_MIN STREQUAL \"-9223372036854775808\" "
+                                    "OR NOT DIV_ONE STREQUAL \"-9223372036854775808\" "
+                                    "OR NOT MUL_ONE STREQUAL \"-9223372036854775808\")\n"
+                                    "    message(FATAL_ERROR \"boundary mismatch\")\n"
+                                    "endif()\n";
+    EXPECT_NO_THROW(builder.build(valiant::parser::Parser(valid_cmake, "CMakeLists.txt").parse()));
+
+    for (const std::string expr : {
+             "9223372036854775807 + 1",
+             "-9223372036854775808 - 1",
+             "4611686018427387904 * 2",
+             "-4611686018427387905 * -2",
+             "-9223372036854775808 * -1",
+             "-1 * -9223372036854775808",
+             "-9223372036854775808 / -1",
+             "-9223372036854775808 % -1",
+             "-(-9223372036854775808)",
+             "--9223372036854775808",
+             "9223372036854775808",
+             "99999999999999999999999999",
+             "-",
+             "1 +",
+         }) {
+        const std::string bad_cmake = "math(EXPR BAD \"" + expr + "\")\n";
+        try {
+            (void)builder.build(valiant::parser::Parser(bad_cmake, "CMakeLists.txt").parse());
+            FAIL() << "Expected overflow/syntax error for expr: " << expr;
+        } catch (const std::runtime_error& exc) {
+            EXPECT_TRUE(std::string(exc.what()).starts_with("CMakeLists.txt:")) << expr << " -> " << exc.what();
+        }
+    }
+}
+
 } // namespace
