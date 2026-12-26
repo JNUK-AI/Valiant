@@ -12,12 +12,12 @@ namespace {
 
 class CountingVisitor final : public valiant::ast::AstVisitor {
 public:
-    std::size_t files = 0;
+    std::size_t files    = 0;
     std::size_t commands = 0;
-    std::size_t args = 0;
-    std::size_t quoted = 0;
+    std::size_t args     = 0;
+    std::size_t quoted   = 0;
     std::size_t unquoted = 0;
-    std::size_t bracket = 0;
+    std::size_t bracket  = 0;
 
     void visit(const valiant::ast::File&) override
     {

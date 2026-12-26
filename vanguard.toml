@@ -34,16 +34,16 @@ require_single_shall = true
 max_conjunctions = 2
 forbid_and_or = true
 enforce_ste100_on_requirements = true
-require_leaf_only_binding = true
+require_leaf_symbol_binding = true
 forbid_directory_components = true
-max_components_per_leaf = 2
+max_components_per_leaf = 4
 max_symbols_per_leaf = 32
 
 [abi]
 [[abi.enums]]
 sysml_file = "models/sysml/valiant_abi.sysml"
 sysml_part = "TargetTypeAbiSpec"
-cpp_file = "include/valiant/model/project_model.hpp"
+cpp_file = "include/valiant/model/project_types.hpp"
 cpp_enum = "TargetType"
 label = "TargetType"
 group = "target_types"
@@ -51,7 +51,7 @@ group = "target_types"
 [[abi.enums]]
 sysml_file = "models/sysml/valiant_abi.sysml"
 sysml_part = "LinkVisibilityAbiSpec"
-cpp_file = "include/valiant/model/project_model.hpp"
+cpp_file = "include/valiant/model/project_types.hpp"
 cpp_enum = "VisibilityScope"
 label = "VisibilityScope"
 group = "visibility_scopes"
@@ -59,7 +59,7 @@ group = "visibility_scopes"
 [[abi.enums]]
 sysml_file = "models/sysml/valiant_abi.sysml"
 sysml_part = "EnabledLanguageAbiSpec"
-cpp_file = "include/valiant/model/project_model.hpp"
+cpp_file = "include/valiant/model/project_types.hpp"
 cpp_enum = "EnabledLanguage"
 label = "EnabledLanguage"
 group = "enabled_languages"

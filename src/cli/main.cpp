@@ -61,8 +61,8 @@ void write_text_file(const std::filesystem::path& path, const std::string& conte
 int run_remove_command(int argc, char* argv[], int start)
 {
     bool force = false;
-    int idx = start;
-    if (idx < argc && std::string_view(argv[idx]) == "-f") {
+    int idx    = start;
+    if ((idx < argc) && (std::string_view(argv[idx]) == "-f")) {
         force = true;
         ++idx;
     }
@@ -150,13 +150,13 @@ struct CliOptions {
 bool parse_define_option(std::string_view arg, std::vector<std::pair<std::string, std::string>>& defines)
 {
     const std::string_view spec = arg.substr(2);
-    const std::size_t eq = spec.find('=');
-    if (eq == std::string_view::npos || eq == 0) {
+    const std::size_t eq        = spec.find('=');
+    if ((eq == std::string_view::npos) || (eq == 0)) {
         std::cerr << "error: malformed -D definition '" << arg << "'\n";
         print_usage(std::cerr);
         return false;
     }
-    std::string_view key = spec.substr(0, eq);
+    std::string_view key    = spec.substr(0, eq);
     const std::size_t colon = key.find(':');
     if (colon != std::string_view::npos) {
         key = key.substr(0, colon);
@@ -196,15 +196,15 @@ bool parse_cli_options(int argc, char* argv[], CliOptions& opts)
 {
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
-        if (arg == "-h" || arg == "--help") {
+        if ((arg == "-h") || (arg == "--help")) {
             opts.show_help = true;
             return true;
         }
-        if (i + 1 < argc && apply_path_option(arg, argv[i + 1], opts)) {
+        if ((i + 1 < argc) && apply_path_option(arg, argv[i + 1], opts)) {
             ++i;
             continue;
         }
-        if (arg.starts_with("-D") && arg.size() > 2) {
+        if (arg.starts_with("-D") && (arg.size() > 2)) {
             if (!parse_define_option(arg, opts.defines)) {
                 return false;
             }
@@ -248,17 +248,17 @@ void execute_cli_pipeline(const CliOptions& opts, const std::string& self_cmd)
         const std::string script_text = read_text_file(opts.script_path);
         valiant::parser::Parser parser(script_text, opts.script_path.string());
         const valiant::ast::File ast_file = parser.parse();
-        valiant::model::ProjectModelBuilder builder(opts.script_path.parent_path(), {}, ".", self_cmd);
+        valiant::model::ProjectModelBuilder builder(opts.script_path.parent_path(), { }, ".", self_cmd);
         builder.run_script(ast_file, opts.defines);
         return;
     }
 
     const std::filesystem::path cmake_lists = opts.source_dir / "CMakeLists.txt";
-    const std::string source_text = read_text_file(cmake_lists);
+    const std::string source_text           = read_text_file(cmake_lists);
     valiant::parser::Parser parser(source_text, cmake_lists.string());
     const valiant::ast::File ast_file = parser.parse();
 
-    valiant::model::ProjectModelBuilder builder(opts.source_dir, {}, opts.build_dir, self_cmd);
+    valiant::model::ProjectModelBuilder builder(opts.source_dir, { }, opts.build_dir, self_cmd);
     const valiant::model::Project project = builder.build(ast_file, opts.defines);
 
     valiant::codegen::MakefileGenerator generator;
@@ -275,7 +275,7 @@ void execute_cli_pipeline(const CliOptions& opts, const std::string& self_cmd)
 int main(int argc, char* argv[])
 {
     try {
-        if (argc >= 2 && std::string_view(argv[1]) == "-E") {
+        if ((argc >= 2) && (std::string_view(argv[1]) == "-E")) {
             return run_command_mode(argc, argv, 2);
         }
 

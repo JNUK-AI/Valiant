@@ -140,7 +140,7 @@ TEST(Phase3Makefile, BuildsSharedLibraryTransitiveStaticChainAndOutOfSource)
                               "add_executable(app main.c)\n"
                               "target_link_libraries(app PRIVATE libc)\n";
 
-    const std::filesystem::path src_dir = ws.path() / "src_dir";
+    const std::filesystem::path src_dir   = ws.path() / "src_dir";
     const std::filesystem::path build_dir = ws.path() / "build_dir";
     std::filesystem::create_directories(build_dir);
 
@@ -206,7 +206,7 @@ TEST(Phase3Makefile, RejectsUnsupportedSourceExtensionAndMatchesCmake)
 
 TEST(Phase3Makefile, OrdersDiamondStaticArchivesAndSanitizesObjectPaths)
 {
-    const std::string up_obj = valiant::codegen::MakefileGenerator::object_path_for("app", "../common/u.cpp");
+    const std::string up_obj  = valiant::codegen::MakefileGenerator::object_path_for("app", "../common/u.cpp");
     const std::string abs_obj = valiant::codegen::MakefileGenerator::object_path_for("app", "/tmp/gen.cpp");
     EXPECT_TRUE(up_obj.starts_with("build/app/"));
     EXPECT_EQ(up_obj.find(".."), std::string::npos);
@@ -244,13 +244,13 @@ TEST(Phase3Makefile, BuildsAssemblyAndCWithMake)
     ws.write_file("include/asm_defs.h", "#define ASM_RET 42\n");
 
 #if defined(__x86_64__)
-    const std::string pp_asm = "#include \"asm_defs.h\"\n"
-                               ".text\n"
-                               ".globl val_pp\n"
-                               "val_pp:\n"
-                               "    movl $ASM_RET, %eax\n"
-                               "    ret\n"
-                               ".section .note.GNU-stack,\"\",@progbits\n";
+    const std::string pp_asm  = "#include \"asm_defs.h\"\n"
+                                ".text\n"
+                                ".globl val_pp\n"
+                                "val_pp:\n"
+                                "    movl $ASM_RET, %eax\n"
+                                "    ret\n"
+                                ".section .note.GNU-stack,\"\",@progbits\n";
     const std::string raw_asm = ".text\n"
                                 ".globl val_raw\n"
                                 "val_raw:\n"
@@ -258,13 +258,13 @@ TEST(Phase3Makefile, BuildsAssemblyAndCWithMake)
                                 "    ret\n"
                                 ".section .note.GNU-stack,\"\",@progbits\n";
 #elif defined(__aarch64__)
-    const std::string pp_asm = "#include \"asm_defs.h\"\n"
-                               ".text\n"
-                               ".globl val_pp\n"
-                               "val_pp:\n"
-                               "    mov w0, #ASM_RET\n"
-                               "    ret\n"
-                               ".section .note.GNU-stack,\"\",@progbits\n";
+    const std::string pp_asm  = "#include \"asm_defs.h\"\n"
+                                ".text\n"
+                                ".globl val_pp\n"
+                                "val_pp:\n"
+                                "    mov w0, #ASM_RET\n"
+                                "    ret\n"
+                                ".section .note.GNU-stack,\"\",@progbits\n";
     const std::string raw_asm = ".text\n"
                                 ".globl val_raw\n"
                                 "val_raw:\n"
@@ -355,11 +355,11 @@ TEST(Phase3Makefile, BuildsCustomRulesCompileOptionsAndCleanTargets)
     const std::filesystem::path self_candidate = std::filesystem::exists("build/valiant")
         ? std::filesystem::path("build/valiant")
         : std::filesystem::path("valiant");
-    const std::string self_cmd = std::filesystem::exists(self_candidate)
+    const std::string self_cmd                 = std::filesystem::exists(self_candidate)
         ? std::filesystem::weakly_canonical(self_candidate).generic_string()
         : "valiant";
     valiant::parser::Parser parser(cmake, "CMakeLists.txt");
-    valiant::model::ProjectModelBuilder builder(ws.path(), {}, ws.path(), self_cmd);
+    valiant::model::ProjectModelBuilder builder(ws.path(), { }, ws.path(), self_cmd);
     const valiant::model::Project project = builder.build(parser.parse());
 
     valiant::codegen::MakefileGenerator gen;
@@ -447,7 +447,7 @@ TEST(Phase3Makefile, BuildsVictoriOsStyleScriptedProjectWithGTest)
 
     const std::filesystem::path bld = ws.path() / "bld";
     std::filesystem::create_directories(bld);
-    valiant::model::ProjectModelBuilder builder(ws.path(), {}, bld, "valiant");
+    valiant::model::ProjectModelBuilder builder(ws.path(), { }, bld, "valiant");
     valiant::codegen::MakefileGenerator gen;
     ws.write_file("bld/Makefile",
         gen.generate(builder.build(valiant::parser::Parser(cmake, "CMakeLists.txt").parse()), ws.path(), bld));
@@ -500,13 +500,13 @@ TEST(Phase3Makefile, BuildsSubdirectoryScriptModeAndSourceCompileOptions)
     const std::filesystem::path self_candidate = std::filesystem::exists("build/valiant")
         ? std::filesystem::path("build/valiant")
         : std::filesystem::path("valiant");
-    const std::string self_cmd = std::filesystem::exists(self_candidate)
+    const std::string self_cmd                 = std::filesystem::exists(self_candidate)
         ? std::filesystem::weakly_canonical(self_candidate).generic_string()
         : "valiant";
-    const std::filesystem::path bld = ws.path() / "bld";
+    const std::filesystem::path bld            = ws.path() / "bld";
     std::filesystem::create_directories(bld);
 
-    valiant::model::ProjectModelBuilder builder(ws.path(), {}, bld, self_cmd);
+    valiant::model::ProjectModelBuilder builder(ws.path(), { }, bld, self_cmd);
     std::ifstream ifs(ws.path() / "CMakeLists.txt");
     std::string cmake((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
     valiant::codegen::MakefileGenerator gen;
@@ -534,7 +534,7 @@ TEST(Phase3Makefile, BuildsSameStemMixedLanguageSourcesAndDistinctTargetNames)
 
     TempBuildWorkspace ws("collisions");
     const std::filesystem::path proj_dir = ws.path() / "proj";
-    const std::filesystem::path abs_dir = ws.path() / "external/tmp";
+    const std::filesystem::path abs_dir  = ws.path() / "external/tmp";
     ws.write_file("proj/src/foo.c", "int c_foo(void) { return 10; }\n");
     ws.write_file("proj/src/foo.cpp",
         "extern \"C\" int c_foo(void);\n"
@@ -550,9 +550,9 @@ TEST(Phase3Makefile, BuildsSameStemMixedLanguageSourcesAndDistinctTargetNames)
     ws.write_file("proj/src/main.c", "extern int cxx_foo(void);\nint main(void) { return cxx_foo() == 42 ? 0 : 1; }\n");
 
     const std::string abs_src = (abs_dir / "foo.c").generic_string();
-    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
-                              "project(Collisions LANGUAGES C CXX)\n"
-                              "add_library(a-b STATIC src/foo.c src/foo.cpp tmp/foo.c \""
+    const std::string cmake   = "cmake_minimum_required(VERSION 3.25)\n"
+                                "project(Collisions LANGUAGES C CXX)\n"
+                                "add_library(a-b STATIC src/foo.c src/foo.cpp tmp/foo.c \""
         + abs_src
         + "\" __up__/foo.c ../ext_up/foo.c)\n"
           "add_executable(a_b src/main.c)\n"
@@ -645,10 +645,10 @@ TEST(Phase3Makefile, RejectsEscapingArtefactsAndUnsafeMakePaths)
     {
         valiant::model::Project proj;
         valiant::model::Target t;
-        t.name = "dup_obj_app";
-        t.type = valiant::model::TargetType::Executable;
+        t.name    = "dup_obj_app";
+        t.type    = valiant::model::TargetType::Executable;
         t.sources = { "src/dup.cpp", "./src/dup.cpp" };
-        t.loc = loc;
+        t.loc     = loc;
         proj.targets.push_back(t);
         EXPECT_THROW(gen.generate(proj, ws.path(), ws.path()), std::runtime_error);
     }
@@ -691,7 +691,7 @@ TEST(Phase3Makefile, BuildsMultiOutputCustomCommandOnceAndHonoursCliDefines)
     const std::filesystem::path self_candidate = std::filesystem::exists("build/valiant")
         ? std::filesystem::path("build/valiant")
         : std::filesystem::path("valiant");
-    const std::string self_cmd = std::filesystem::exists(self_candidate)
+    const std::string self_cmd                 = std::filesystem::exists(self_candidate)
         ? std::filesystem::weakly_canonical(self_candidate).generic_string()
         : "valiant";
 
@@ -699,7 +699,7 @@ TEST(Phase3Makefile, BuildsMultiOutputCustomCommandOnceAndHonoursCliDefines)
         = "\"" + self_cmd + "\" -DCLI_BONUS=8 -S \"" + src_dir.string() + "\" -B \"" + bld_dir.string() + "\"";
     ASSERT_EQ(std::system(cfg_cmd.c_str()), 0);
 
-    const std::filesystem::path count_log = bld_dir / "count.log";
+    const std::filesystem::path count_log  = bld_dir / "count.log";
     const std::filesystem::path stamp_file = bld_dir / "build/.stamps/cc_0.stamp";
     EXPECT_EQ(std::system(("make -C \"" + bld_dir.string() + "\" -n >/dev/null").c_str()), 0);
     EXPECT_FALSE(std::filesystem::exists(count_log));

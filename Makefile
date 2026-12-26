@@ -15,9 +15,14 @@ HEADERS :::= \
 	include/valiant/ast/visitor.hpp \
 	include/valiant/ast/serializer.hpp \
 	include/valiant/parser/parser.hpp \
+	include/valiant/model/script_expressions.hpp \
 	include/valiant/model/script_evaluator.hpp \
 	include/valiant/model/host_discovery.hpp \
+	include/valiant/model/project_types.hpp \
+	include/valiant/model/target_handlers.hpp \
+	include/valiant/model/host_handlers.hpp \
 	include/valiant/model/project_model.hpp \
+	include/valiant/codegen/makefile_paths.hpp \
 	include/valiant/codegen/makefile_generator.hpp
 
 all: bootstrap $(BUILD_DIR)/Doxyfile

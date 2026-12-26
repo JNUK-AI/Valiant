@@ -104,7 +104,7 @@ private:
     /// @satisfies REQ-VL-001
     static bool is_hspace(char c) noexcept
     {
-        return c == ' ' || c == '\t';
+        return (c == ' ') || (c == '\t');
     }
 
     /// @brief Return whether `c` is any `CMake` separation whitespace.
@@ -113,7 +113,7 @@ private:
     /// @satisfies REQ-VL-001
     static bool is_space(char c) noexcept
     {
-        return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+        return (c == ' ') || (c == '\t') || (c == '\r') || (c == '\n');
     }
 
     /// @brief Return whether `c` can start a `CMake` command identifier.
@@ -122,7 +122,7 @@ private:
     /// @satisfies REQ-VL-001
     static bool is_ident_start(char c) noexcept
     {
-        return std::isalpha(static_cast<unsigned char>(c)) != 0 || c == '_';
+        return (std::isalpha(static_cast<unsigned char>(c)) != 0) || (c == '_');
     }
 
     /// @brief Return whether `c` can continue a `CMake` command identifier.
@@ -131,7 +131,7 @@ private:
     /// @satisfies REQ-VL-001
     static bool is_ident_cont(char c) noexcept
     {
-        return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+        return (std::isalnum(static_cast<unsigned char>(c)) != 0) || (c == '_');
     }
 
     /// @brief Detect a Lua-style bracket opening `[=*[` at the current cursor.
@@ -184,7 +184,7 @@ private:
                 if (match_bracket_open().has_value()) {
                     (void)parse_bracket_argument_body(comment_loc);
                 } else {
-                    while (!eof() && peek() != '\n') {
+                    while (!eof() && (peek() != '\n')) {
                         advance();
                     }
                 }
@@ -201,8 +201,8 @@ private:
     {
         if (peek() == '"') {
             const ast::QuotedArgument qname = parse_quoted_argument();
-            cmd.name = qname.value;
-            cmd.is_quoted_name = true;
+            cmd.name                        = qname.value;
+            cmd.is_quoted_name              = true;
             return;
         }
         if (!is_ident_start(peek())) {
@@ -221,7 +221,7 @@ private:
     static ast::Argument make_paren_argument(std::string text, const ast::SourceLocation& loc)
     {
         ast::Argument arg;
-        arg.loc = loc;
+        arg.loc   = loc;
         arg.value = ast::UnquotedArgument { std::move(text), false, loc };
         return arg;
     }
@@ -300,7 +300,7 @@ private:
     ast::BracketArgument parse_bracket_argument_body(const ast::SourceLocation& start_loc)
     {
         const std::optional<std::size_t> eq_opt = match_bracket_open();
-        const std::size_t eq_count = *eq_opt;
+        const std::size_t eq_count              = *eq_opt;
 
         advance();
         for (std::size_t i = 0; i < eq_count; ++i) {
@@ -308,11 +308,13 @@ private:
         }
         advance();
 
-        if (peek() == '\r' && peek(1) == '\n') {
+        if ((peek() == '\r') && (peek(1) == '\n')) {
             advance();
             advance();
         } else if (peek() == '\n') {
             advance();
+        } else {
+            // Preserve content starting immediately after the opening bracket.
         }
 
         std::string content;
@@ -350,7 +352,7 @@ private:
             throw_error(esc_loc, "unterminated escape sequence");
         }
         const char c = peek();
-        if (in_quoted && (c == '\n' || (c == '\r' && peek(1) == '\n'))) {
+        if (in_quoted && ((c == '\n') || ((c == '\r') && (peek(1) == '\n')))) {
             if (c == '\r') {
                 advance();
             }
@@ -416,13 +418,13 @@ private:
     bool try_scan_variable_ref(std::string& out)
     {
         const std::size_t prefix_len = match_var_ref_prefix();
-        if (prefix_len == 0 || peek(prefix_len) == '}') {
+        if ((prefix_len == 0) || (peek(prefix_len) == '}')) {
             return false;
         }
 
-        std::size_t depth = 1;
+        std::size_t depth     = 1;
         std::size_t lookahead = prefix_len;
-        while (offset_ + lookahead < source_.size() && depth > 0) {
+        while ((offset_ + lookahead < source_.size()) && (depth > 0)) {
             const char c = peek(lookahead);
             if (is_var_ref_invalid_char(c)) {
                 return false;
@@ -431,6 +433,8 @@ private:
                 ++depth;
             } else if (c == '}') {
                 --depth;
+            } else {
+                // Non-brace characters do not change variable reference depth.
             }
             ++lookahead;
         }
@@ -459,12 +463,13 @@ private:
                 return ast::QuotedArgument { std::move(value), loc };
             }
             if (c == '\\') {
-                if (const std::optional<char> decoded = parse_escape_sequence(true)) {
+                const std::optional<char> decoded = parse_escape_sequence(true);
+                if (decoded.has_value()) {
                     value.push_back(*decoded);
                 }
                 continue;
             }
-            if (c == '$' && try_scan_variable_ref(value)) {
+            if ((c == '$') && try_scan_variable_ref(value)) {
                 continue;
             }
             value.push_back(advance());
@@ -486,12 +491,13 @@ private:
                 return;
             }
             if (qc == '\\') {
-                if (const std::optional<char> decoded = parse_escape_sequence(true)) {
+                const std::optional<char> decoded = parse_escape_sequence(true);
+                if (decoded.has_value()) {
                     value.push_back(*decoded);
                 }
                 continue;
             }
-            if (qc == '$' && try_scan_variable_ref(value)) {
+            if ((qc == '$') && try_scan_variable_ref(value)) {
                 continue;
             }
             value.push_back(advance());
@@ -510,7 +516,7 @@ private:
 
         while (!eof()) {
             const char c = peek();
-            if (is_space(c) || c == '(' || c == ')' || c == '#') {
+            if (is_space(c) || (c == '(') || (c == ')') || (c == '#')) {
                 break;
             }
             if (c == '"') {
@@ -519,12 +525,13 @@ private:
                 continue;
             }
             if (c == '\\') {
-                if (const std::optional<char> decoded = parse_escape_sequence(false)) {
+                const std::optional<char> decoded = parse_escape_sequence(false);
+                if (decoded.has_value()) {
                     value.push_back(*decoded);
                 }
                 continue;
             }
-            if (c == '$' && try_scan_variable_ref(value)) {
+            if ((c == '$') && try_scan_variable_ref(value)) {
                 continue;
             }
             value.push_back(advance());

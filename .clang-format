@@ -12,3 +12,4 @@ ReferenceAlignment: Left
 SortIncludes: CaseSensitive
 NamespaceIndentation: None
 AccessModifierOffset: -4
+AlignConsecutiveAssignments: Consecutive

@@ -50,7 +50,8 @@ public:
                 dirs.emplace_back(h);
             }
         }
-        if (const char* path_env = std::getenv("PATH")) {
+        const char* path_env = std::getenv("PATH");
+        if (path_env != nullptr) {
             std::string_view sv(path_env);
             std::size_t start = 0;
             while (start <= sv.size()) {
@@ -191,7 +192,7 @@ public:
 
         int out_pipe[2] { -1, -1 };
         int err_pipe[2] { -1, -1 };
-        if (::pipe(out_pipe) != 0 || ::pipe(err_pipe) != 0) {
+        if ((::pipe(out_pipe) != 0) || (::pipe(err_pipe) != 0)) {
             close_pipe_pair(out_pipe);
             close_pipe_pair(err_pipe);
             throw_error(loc, "execute_process failed to create pipes");
@@ -278,8 +279,8 @@ public:
     /// @satisfies REQ-VL-020
     static std::string system_processor()
     {
-        struct utsname info {};
-        if (::uname(&info) == 0 && info.machine[0] != '\0') {
+        struct utsname info { };
+        if ((::uname(&info) == 0) && (info.machine[0] != '\0')) {
             return std::string(info.machine);
         }
         return "unknown";
@@ -293,7 +294,7 @@ private:
     static bool is_executable_file(const std::filesystem::path& path)
     {
         std::error_code ec;
-        if (!std::filesystem::is_regular_file(path, ec) || ec) {
+        if ((!std::filesystem::is_regular_file(path, ec)) || static_cast<bool>(ec)) {
             return false;
         }
         return ::access(path.c_str(), X_OK) == 0;
@@ -306,7 +307,9 @@ private:
     {
         const int flags = ::fcntl(fd, F_GETFL, 0);
         if (flags >= 0) {
-            (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+            const int updated
+                = static_cast<int>(static_cast<unsigned int>(flags) | static_cast<unsigned int>(O_NONBLOCK));
+            (void)::fcntl(fd, F_SETFL, updated);
         }
     }
 
@@ -335,10 +338,10 @@ private:
                 dst.append(buf, static_cast<std::size_t>(n));
                 continue;
             }
-            if (n < 0 && errno == EINTR) {
+            if ((n < 0) && (errno == EINTR)) {
                 continue;
             }
-            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if ((n < 0) && ((errno == EAGAIN) || (errno == EWOULDBLOCK))) {
                 return;
             }
             close_if_open(fd);
@@ -356,7 +359,7 @@ private:
     {
         set_nonblocking(out_fd);
         set_nonblocking(err_fd);
-        while (out_fd >= 0 || err_fd >= 0) {
+        while ((out_fd >= 0) || (err_fd >= 0)) {
             struct pollfd fds[2] {
                 { out_fd, POLLIN, 0 },
                 { err_fd, POLLIN, 0 },
@@ -370,10 +373,10 @@ private:
                 close_if_open(err_fd);
                 throw_error(loc, "execute_process failed polling pipes");
             }
-            if (out_fd >= 0 && fds[0].revents != 0) {
+            if ((out_fd >= 0) && (fds[0].revents != 0)) {
                 read_nonblocking_pipe(out_fd, result.stdout_text);
             }
-            if (err_fd >= 0 && fds[1].revents != 0) {
+            if ((err_fd >= 0) && (fds[1].revents != 0)) {
                 read_nonblocking_pipe(err_fd, result.stderr_text);
             }
         }
@@ -443,7 +446,7 @@ private:
     /// @satisfies REQ-VL-020
     static bool is_at_var_char(char c) noexcept
     {
-        return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+        return (std::isalnum(static_cast<unsigned char>(c)) != 0) || (c == '_');
     }
 
     /// @brief Substitute `@VAR@` tokens using active variable bindings.
@@ -459,10 +462,10 @@ private:
         while (i < input.size()) {
             if (input[i] == '@') {
                 std::size_t j = i + 1;
-                while (j < input.size() && is_at_var_char(input[j])) {
+                while ((j < input.size()) && is_at_var_char(input[j])) {
                     ++j;
                 }
-                if (j > i + 1 && j < input.size() && input[j] == '@') {
+                if ((j > i + 1) && (j < input.size()) && (input[j] == '@')) {
                     const std::string key = input.substr(i + 1, j - (i + 1));
                     out.append(state.get(key).value_or(""));
                     i = j + 1;

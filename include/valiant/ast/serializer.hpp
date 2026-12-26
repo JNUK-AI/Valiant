@@ -85,7 +85,7 @@ public:
         std::size_t eq_count = arg.bracket_count;
         while (true) {
             const std::string close_delim = "]" + std::string(eq_count, '=') + "]";
-            const std::string candidate = arg.value + close_delim;
+            const std::string candidate   = arg.value + close_delim;
             if (candidate.find(close_delim) == arg.value.size()) {
                 break;
             }
@@ -93,7 +93,7 @@ public:
         }
         const std::string equals(eq_count, '=');
         std::string out = "[" + equals + "[";
-        if (!arg.value.empty() && (arg.value[0] == '\n' || arg.value.starts_with("\r\n"))) {
+        if ((!arg.value.empty()) && ((arg.value[0] == '\n') || arg.value.starts_with("\r\n"))) {
             out.push_back('\n');
         }
         out += arg.value;

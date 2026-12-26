@@ -136,7 +136,7 @@ package ValiantVerification {
             subsystem = "ProjectModel";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/valiant/model/project_model.hpp";
+            component = "include/valiant/model/project_model.hpp, include/valiant/model/project_types.hpp, include/valiant/model/target_handlers.hpp";
             smtProof = "verification/smt/REQ-VL-008.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -154,7 +154,7 @@ package ValiantVerification {
             subsystem = "ProjectModel";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/valiant/model/project_model.hpp";
+            component = "include/valiant/model/project_types.hpp, include/valiant/model/target_handlers.hpp";
             smtProof = "verification/smt/REQ-VL-009.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -172,7 +172,7 @@ package ValiantVerification {
             subsystem = "ProjectModel";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/valiant/model/project_model.hpp";
+            component = "include/valiant/model/project_model.hpp, include/valiant/model/project_types.hpp";
             smtProof = "verification/smt/REQ-VL-010.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -190,7 +190,7 @@ package ValiantVerification {
             subsystem = "ProjectModel";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/valiant/model/project_model.hpp";
+            component = "include/valiant/model/host_handlers.hpp, include/valiant/model/project_types.hpp";
             smtProof = "verification/smt/REQ-VL-011.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -208,7 +208,7 @@ package ValiantVerification {
             subsystem = "ProjectModel";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/valiant/model/project_model.hpp";
+            component = "include/valiant/model/host_handlers.hpp, include/valiant/model/project_model.hpp, include/valiant/model/project_types.hpp, include/valiant/model/target_handlers.hpp";
             smtProof = "verification/smt/REQ-VL-012.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -226,7 +226,7 @@ package ValiantVerification {
             subsystem = "MakefileGenerator";
             status = "verified";
             targetPhase = "Phase 3";
-            component = "include/valiant/codegen/makefile_generator.hpp";
+            component = "include/valiant/codegen/makefile_generator.hpp, include/valiant/codegen/makefile_paths.hpp";
             smtProof = "verification/smt/REQ-VL-013.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -244,7 +244,7 @@ package ValiantVerification {
             subsystem = "MakefileGenerator";
             status = "verified";
             targetPhase = "Phase 3";
-            component = "include/valiant/codegen/makefile_generator.hpp";
+            component = "include/valiant/codegen/makefile_generator.hpp, include/valiant/codegen/makefile_paths.hpp";
             smtProof = "verification/smt/REQ-VL-014.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -280,7 +280,7 @@ package ValiantVerification {
             subsystem = "MakefileGenerator";
             status = "verified";
             targetPhase = "Phase 3";
-            component = "include/valiant/codegen/makefile_generator.hpp";
+            component = "include/valiant/codegen/makefile_generator.hpp, include/valiant/codegen/makefile_paths.hpp";
             smtProof = "verification/smt/REQ-VL-016.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -298,7 +298,7 @@ package ValiantVerification {
             subsystem = "MakefileGenerator";
             status = "verified";
             targetPhase = "Phase 3";
-            component = "include/valiant/codegen/makefile_generator.hpp";
+            component = "include/valiant/codegen/makefile_generator.hpp, include/valiant/codegen/makefile_paths.hpp";
             smtProof = "verification/smt/REQ-VL-017.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -316,7 +316,7 @@ package ValiantVerification {
             subsystem = "ProjectModel";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/valiant/model/script_evaluator.hpp";
+            component = "include/valiant/model/script_evaluator.hpp, include/valiant/model/script_expressions.hpp";
             smtProof = "verification/smt/REQ-VL-018.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -334,7 +334,7 @@ package ValiantVerification {
             subsystem = "ProjectModel";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/valiant/model/script_evaluator.hpp, include/valiant/model/project_model.hpp";
+            component = "include/valiant/model/project_model.hpp, include/valiant/model/script_evaluator.hpp, include/valiant/model/script_expressions.hpp";
             smtProof = "verification/smt/REQ-VL-019.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -370,7 +370,7 @@ package ValiantVerification {
             subsystem = "ProjectModel";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/valiant/model/project_model.hpp";
+            component = "include/valiant/model/host_handlers.hpp, include/valiant/model/project_model.hpp, include/valiant/model/project_types.hpp";
             smtProof = "verification/smt/REQ-VL-021.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -388,7 +388,7 @@ package ValiantVerification {
             subsystem = "MakefileGenerator";
             status = "verified";
             targetPhase = "Phase 3";
-            component = "include/valiant/codegen/makefile_generator.hpp";
+            component = "include/valiant/codegen/makefile_generator.hpp, include/valiant/codegen/makefile_paths.hpp";
             smtProof = "verification/smt/REQ-VL-022.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -424,7 +424,7 @@ package ValiantVerification {
             subsystem = "ProjectModel";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/valiant/model/project_model.hpp";
+            component = "include/valiant/model/host_handlers.hpp, include/valiant/model/project_types.hpp, include/valiant/model/target_handlers.hpp";
             smtProof = "verification/smt/REQ-VL-024.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -442,7 +442,7 @@ package ValiantVerification {
             subsystem = "ProjectModel";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/valiant/model/script_evaluator.hpp, include/valiant/model/project_model.hpp";
+            component = "include/valiant/model/project_model.hpp, include/valiant/model/script_evaluator.hpp, include/valiant/model/script_expressions.hpp, include/valiant/model/target_handlers.hpp";
             smtProof = "verification/smt/REQ-VL-025.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";
@@ -460,7 +460,7 @@ package ValiantVerification {
             subsystem = "ProjectModel";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/valiant/model/project_model.hpp";
+            component = "include/valiant/model/project_model.hpp, include/valiant/model/project_types.hpp, include/valiant/model/target_handlers.hpp";
             smtProof = "verification/smt/REQ-VL-026.py";
             bmcProof = "";
             tlaModel = "verification/tla/ValiantPipeline.tla";

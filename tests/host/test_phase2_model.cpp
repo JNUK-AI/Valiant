@@ -69,7 +69,7 @@ TEST(Phase2Model, BuildsValidMultiTargetDag)
 
     const auto* core = project.find_target("core");
     const auto* util = project.find_target("util");
-    const auto* app = project.find_target("app");
+    const auto* app  = project.find_target("app");
     ASSERT_NE(core, nullptr);
     ASSERT_NE(util, nullptr);
     ASSERT_NE(app, nullptr);
@@ -332,23 +332,23 @@ TEST(Phase2Model, EvaluatesIfConditionsAcrossOperatorsAndConstants)
     dir.touch("src/t3.cpp");
 
     const std::string exists_file = (dir.path() / "src/t1.cpp").generic_string();
-    const std::string cmake = "cmake_minimum_required(VERSION 3.25)\n"
-                              "project(IfOps LANGUAGES CXX)\n"
-                              "set(FLAG_ON ON)\n"
-                              "set(FLAG_OFF OFF)\n"
-                              "set(STR_A \"hello\")\n"
-                              "set(NUM_A 10)\n"
-                              "add_executable(base src/t1.cpp)\n"
-                              "if((DEFINED FLAG_ON AND NOT FLAG_OFF) AND (TARGET base))\n"
-                              "    add_executable(cond_true src/t2.cpp)\n"
-                              "elseif(FALSE)\n"
-                              "    add_executable(never_one src/t3.cpp)\n"
-                              "else()\n"
-                              "    add_executable(never_two src/t3.cpp)\n"
-                              "endif()\n"
-                              "if(FALSE OR \"0\")\n"
-                              "    add_executable(never_three src/t3.cpp)\n"
-                              "elseif(STR_A STREQUAL \"hello\" AND NUM_A EQUAL 10 AND EXISTS \""
+    const std::string cmake       = "cmake_minimum_required(VERSION 3.25)\n"
+                                    "project(IfOps LANGUAGES CXX)\n"
+                                    "set(FLAG_ON ON)\n"
+                                    "set(FLAG_OFF OFF)\n"
+                                    "set(STR_A \"hello\")\n"
+                                    "set(NUM_A 10)\n"
+                                    "add_executable(base src/t1.cpp)\n"
+                                    "if((DEFINED FLAG_ON AND NOT FLAG_OFF) AND (TARGET base))\n"
+                                    "    add_executable(cond_true src/t2.cpp)\n"
+                                    "elseif(FALSE)\n"
+                                    "    add_executable(never_one src/t3.cpp)\n"
+                                    "else()\n"
+                                    "    add_executable(never_two src/t3.cpp)\n"
+                                    "endif()\n"
+                                    "if(FALSE OR \"0\")\n"
+                                    "    add_executable(never_three src/t3.cpp)\n"
+                                    "elseif(STR_A STREQUAL \"hello\" AND NUM_A EQUAL 10 AND EXISTS \""
         + exists_file
         + "\")\n"
           "    add_executable(cond_elseif src/t3.cpp)\n"
@@ -418,7 +418,7 @@ TEST(Phase2Model, DiscoversHostPackagesProgramsConfiguresAndExecutes)
 
     const std::filesystem::path bld = dir.path() / "bld";
     valiant::parser::Parser parser(cmake, "CMakeLists.txt");
-    valiant::model::ProjectModelBuilder builder(dir.path(), {}, bld, "valiant");
+    valiant::model::ProjectModelBuilder builder(dir.path(), { }, bld, "valiant");
     const valiant::model::Project proj = builder.build(parser.parse());
 
     ASSERT_NE(proj.find_imported_target("GTest::gtest_main"), nullptr);
@@ -608,7 +608,7 @@ TEST(Phase2Model, EvaluatesStringMathMessageFileAndScriptMode)
 {
     TempProjectDir dir("string_math");
     dir.touch("input.txt");
-    const std::string in_file = (dir.path() / "input.txt").generic_string();
+    const std::string in_file  = (dir.path() / "input.txt").generic_string();
     const std::string out_file = (dir.path() / "out.txt").generic_string();
 
     const std::string script = "string(FIND \"sym=path/to/file\" \"=\" EQ_POS)\n"

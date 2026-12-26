@@ -152,10 +152,12 @@ struct Argument {
     /// @satisfies REQ-VL-003
     const std::string& text() const noexcept
     {
-        if (const auto* q = std::get_if<QuotedArgument>(&value)) {
+        const QuotedArgument* q = std::get_if<QuotedArgument>(&value);
+        if (q != nullptr) {
             return q->value;
         }
-        if (const auto* u = std::get_if<UnquotedArgument>(&value)) {
+        const UnquotedArgument* u = std::get_if<UnquotedArgument>(&value);
+        if (u != nullptr) {
             return u->value;
         }
         return std::get<BracketArgument>(value).value;
